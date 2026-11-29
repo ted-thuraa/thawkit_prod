@@ -33,5 +33,12 @@ export const elementCategories: Record<string, string[]> = {
     "label",
   ],
   Table: ["table", "thead", "tbody", "tr", "th", "td"],
-  Utilities: ["map", "slider", "lightbox", "localeSelector", "htmlEmbed"],
+  Utilities: [
+    "map",
+    "slider",
+    "quiz",
+    "lightbox",
+    "localeSelector",
+    "htmlEmbed",
+  ],
 };

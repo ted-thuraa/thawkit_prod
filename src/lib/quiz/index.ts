@@ -4,3 +4,4 @@ export * from "./types";
 export * from "./options";
 export * from "./validate";
 export * from "./normalize";
+export * from "./answers";

@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import { Questionnaire as QuestionnairePrimitive } from "@shadcn/react/questionnaire";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
-import { buttonVariants, type Button } from "@/src/ui/button";
+import { buttonVariants, type Button } from "@/components/ui/button";
 import { CheckIcon } from "lucide-react";
 
 function Questionnaire({
@@ -182,6 +182,40 @@ function QuestionnaireInput({
   );
 }
 
+/**
+ * Native range input hosted by the questionnaire primitive (which has no
+ * `range` type of its own, so it is swapped in through `render`).
+ *
+ * `start` is applied as the DOM default, NOT as the primitive's `defaultValue`,
+ * so the thumb sits at `start` without counting as an answer: the question is
+ * only "answered" once the respondent actually moves the slider.
+ */
+function QuestionnaireRange({
+  className,
+  min,
+  max,
+  start,
+  step = 1,
+  ...props
+}: Omit<
+  React.ComponentProps<typeof QuestionnairePrimitive.Input>,
+  "type" | "render" | "min" | "max" | "step" | "defaultValue" | "value"
+> & { min: number; max: number; start: number; step?: number | "any" }) {
+  return (
+    <QuestionnairePrimitive.Input
+      data-slot="questionnaire-range"
+      className={cn(
+        "h-6 w-full min-w-0 cursor-pointer accent-primary outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50",
+        className,
+      )}
+      render={
+        <input type="range" min={min} max={max} step={step} defaultValue={start} />
+      }
+      {...props}
+    />
+  );
+}
+
 function QuestionnaireError({
   className,
   ...props
@@ -324,6 +358,7 @@ export {
   QuestionnaireNext,
   QuestionnairePrevious,
   QuestionnaireProgress,
+  QuestionnaireRange,
   QuestionnaireSkip,
   QuestionnaireSubmit,
   QuestionnaireTitle,

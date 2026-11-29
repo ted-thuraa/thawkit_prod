@@ -162,6 +162,7 @@ import { useComponentsStore } from "@/stores/editor/useComponentsStore";
 import { getComponentVariantLayers } from "@/lib/component-variant-utils";
 import { buildVideoEmbedUrl, isVideoProvider } from "@/lib/video-embed";
 import { sanitizeSvgForInline } from "@/lib/assets/svg-sanitizer";
+import { QuizRenderer } from "@/components/quiz/QuizRenderer";
 
 /**
  * Build a map of layerId -> anchor value (attributes.id) for O(1) anchor resolution
@@ -3610,6 +3611,29 @@ const LayerItemImpl: React.FC<{
           }}
           title={`Code Embed ${layer.id}`}
         />
+      );
+    }
+
+    // Handle Quiz layers — questions are resolved upstream into `_quizQuestions`
+    if (layer.name === "quiz") {
+      const quizQuestions = layer._quizQuestions;
+      const hasQuestions = !!quizQuestions && quizQuestions.length > 0;
+      return (
+        <div
+          data-layer-id={layer.id}
+          data-layer-type="quiz"
+          className={fullClassName}
+          style={mergedStyle}
+          {...(isEditMode && !isEditing ? elementProps : {})}
+        >
+          {hasQuestions ? (
+            <QuizRenderer questions={quizQuestions} preview={isEditMode} />
+          ) : isEditMode ? (
+            <div className="flex items-center justify-center rounded-lg border border-dashed p-6 text-xs text-muted-foreground">
+              Quiz questions will appear here
+            </div>
+          ) : null}
+        </div>
       );
     }
 

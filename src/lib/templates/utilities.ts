@@ -198,6 +198,19 @@ export const utilityTemplates: Record<string, BlockTemplate> = {
     },
   },
 
+  quiz: {
+    icon: "radio",
+    name: "Quiz",
+    template: {
+      name: "quiz",
+      customName: "Quiz",
+      classes: ["w-full", "max-w-xl"],
+      settings: {
+        quiz: { mode: "steps" },
+      },
+    },
+  },
+
   lightbox: {
     icon: "lightbox",
     name: "Lightbox",

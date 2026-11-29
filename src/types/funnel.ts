@@ -1,5 +1,7 @@
 // path: src/types/PageCMS/layerSchema.ts
 
+import type { QuizQuestion } from "@/lib/quiz/types";
+
 // Font Types
 export type FontType = "google" | "custom" | "default";
 
@@ -690,6 +692,18 @@ export interface LayerSettings {
   sortByFieldIds?: string[]; // Which field IDs are enabled as sort-by options
   isPlaceholder?: boolean; // Marks an <option> child as a placeholder (disabled, hidden, selected)
   map?: MapSettings; // Map-specific settings (only for map layers)
+  quiz?: QuizSettings; // Quiz-specific settings (only for quiz layers)
+}
+
+/**
+ * Settings for a `quiz` layer: which Quiz collection it renders and how.
+ * The questions themselves are resolved from the collection (see
+ * `Layer._quizQuestions`), never stored on the layer.
+ */
+export interface QuizSettings {
+  collectionId?: string; // Quiz-shaped collection to render
+  mode?: "single" | "steps"; // one question vs. all questions as steps (default "steps")
+  itemId?: string; // "single" mode: the question (collection item) to render
 }
 
 export type MapProvider = "mapbox" | "google";
@@ -974,6 +988,8 @@ export interface Layer {
   interactions?: LayerInteraction[];
   // SSR-only property for resolved collection items
   _collectionItems?: CollectionItemWithValues[];
+  // SSR-only property for the normalised, ordered questions a `quiz` layer renders
+  _quizQuestions?: QuizQuestion[];
   // SSR-only property for collection item values (used for visibility filtering)
   _collectionItemValues?: Record<string, string>;
   // SSR-only property for collection item ID (used for link URL building)
