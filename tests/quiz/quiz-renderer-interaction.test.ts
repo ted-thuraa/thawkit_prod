@@ -139,3 +139,38 @@ describe("QuizRenderer interaction", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+describe("QuizRenderer auto-advance", () => {
+  const second = (): QuizQuestion => ({ ...single(), id: "q-second", title: "Second" });
+
+  it("advances after a single-choice pick, but never on the last question", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(h(QuizRenderer, { questions: [single(), second()], onSubmit, autoAdvance: true }));
+
+    expect(screen.getByText("Question 1 of 2")).toBeTruthy();
+    await user.click(screen.getAllByLabelText("Option a")[0]!);
+    expect(await screen.findByText("Question 2 of 2")).toBeTruthy();
+
+    // Last question: picking an option must NOT submit; Submit stays explicit.
+    await user.click(screen.getAllByLabelText("Option b")[1]!);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(onSubmit).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not advance when the setting is off, or for multiple choice", async () => {
+    const user = userEvent.setup();
+    render(h(QuizRenderer, { questions: [single(), second()] }));
+    await user.click(screen.getAllByLabelText("Option a")[0]!);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.getByText("Question 1 of 2")).toBeTruthy();
+
+    cleanup();
+    render(h(QuizRenderer, { questions: [multi, second()], autoAdvance: true }));
+    await user.click(screen.getByLabelText("Option x"));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.getByText("Question 1 of 2")).toBeTruthy();
+  });
+});

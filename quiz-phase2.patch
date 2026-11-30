@@ -1,0 +1,1308 @@
+diff --git a/src/app/(main)/campaign/[campaignId]/edit/_components/RightPanelContent.tsx b/src/app/(main)/campaign/[campaignId]/edit/_components/RightPanelContent.tsx
+index 186bc76..2c6ac86 100644
+--- a/src/app/(main)/campaign/[campaignId]/edit/_components/RightPanelContent.tsx
++++ b/src/app/(main)/campaign/[campaignId]/edit/_components/RightPanelContent.tsx
+@@ -175,6 +175,7 @@ import MapSettings from "./editorRightPanel/MapSettings";
+ import FormSettings from "./editorRightPanel/FormSettings";
+ import FilterSettings from "./editorRightPanel/FilterSettings";
+ import SliderSettings from "./editorRightPanel/SliderSettings";
++import QuizSettingsPanel from "./editorRightPanel/QuizSettings";
+ import InputSettings from "./editorRightPanel/InputSettings";
+ import { VARIABLE_TYPE_ICONS } from "./ComponentVariableLabel";
+ import ConditionalVisibilitySettings from "./editorRightPanel/ConditionalVisibilitySettings";
+@@ -3898,6 +3899,11 @@ const RightPanelContent = React.memo(function RightPanelContent({
+                   fieldGroups={fieldGroups}
+                 />
+ 
++                <QuizSettingsPanel
++                  layer={selectedLayer}
++                  onLayerUpdate={handleLayerUpdate}
++                />
++
+                 {/* <LightboxSettings
+                   layer={selectedLayer}
+                   onLayerUpdate={handleLayerUpdate}
+diff --git a/src/app/(main)/campaign/[campaignId]/edit/_components/editorRightPanel/QuizSettings.tsx b/src/app/(main)/campaign/[campaignId]/edit/_components/editorRightPanel/QuizSettings.tsx
+new file mode 100644
+index 0000000..60aac62
+--- /dev/null
++++ b/src/app/(main)/campaign/[campaignId]/edit/_components/editorRightPanel/QuizSettings.tsx
+@@ -0,0 +1,240 @@
++"use client";
++
++/**
++ * Quiz Settings Component
++ *
++ * Settings panel for `quiz` layers: which quiz collection to render, whether to
++ * show every question as steps or a single question, and step behaviour.
++ */
++
++import React, { useCallback, useMemo, useState } from "react";
++
++import { Checkbox } from "@/components/ui/checkbox";
++import { Label } from "@/components/ui/label";
++import {
++  Select,
++  SelectContent,
++  SelectItem,
++  SelectTrigger,
++  SelectValue,
++} from "@/components/ui/select";
++import SettingsPanel from "../SettingsPanel";
++
++import { useQuizLayerData } from "@/hooks/use-quiz-layer-data";
++import {
++  describeQuizStatus,
++  quizItemTitle,
++  resolveQuizQuestions,
++  resolveQuizSchema,
++  type QuizRenderMode,
++} from "@/lib/quiz";
++import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
++import type { Layer, QuizSettings as QuizSettingsType } from "@/types/funnel";
++
++interface QuizSettingsPanelProps {
++  layer: Layer | null;
++  onLayerUpdate: (layerId: string, updates: Partial<Layer>) => void;
++}
++
++const MODE_OPTIONS: { value: QuizRenderMode; label: string }[] = [
++  { value: "steps", label: "All questions (steps)" },
++  { value: "single", label: "Single question" },
++];
++
++export default function QuizSettingsPanel({
++  layer,
++  onLayerUpdate,
++}: QuizSettingsPanelProps) {
++  const [isOpen, setIsOpen] = useState(true);
++
++  const settings = layer?.settings?.quiz;
++  const mode: QuizRenderMode = settings?.mode ?? "steps";
++
++  const collections = useCollectionsStore((s) => s.collections);
++  const fieldsByCollection = useCollectionsStore((s) => s.fields);
++  const { fields, items, assets } = useQuizLayerData(
++    layer?.id ?? "",
++    settings?.collectionId,
++  );
++
++  // Only quiz-shaped collections can be chosen.
++  const quizCollections = useMemo(
++    () =>
++      collections.filter((c) =>
++        resolveQuizSchema(fieldsByCollection[c.id] ?? []),
++      ),
++    [collections, fieldsByCollection],
++  );
++
++  // The chosen mode's outcome (drives the status line) …
++  const resolved = useMemo(
++    () =>
++      fields && items
++        ? resolveQuizQuestions({
++            fields,
++            items,
++            mode,
++            itemId: settings?.itemId,
++            assets,
++          })
++        : null,
++    [fields, items, mode, settings?.itemId, assets],
++  );
++
++  // … and every question, for the single-question picker.
++  const questionChoices = useMemo(() => {
++    if (!fields || !items) return [];
++    const all = resolveQuizQuestions({ fields, items, mode: "steps", assets });
++    const invalidIds = new Set(all.invalid.map((i) => i.itemId));
++    return all.items.map((item) => ({
++      id: item.id,
++      title: quizItemTitle(all.schema, item),
++      valid: !invalidIds.has(item.id),
++    }));
++  }, [fields, items, assets]);
++
++  const updateQuiz = useCallback(
++    (updates: Partial<QuizSettingsType>) => {
++      if (!layer) return;
++      onLayerUpdate(layer.id, {
++        settings: { ...layer.settings, quiz: { ...settings, ...updates } },
++      });
++    },
++    [layer, settings, onLayerUpdate],
++  );
++
++  const handleCollectionChange = (collectionId: string) =>
++    updateQuiz({ collectionId, itemId: undefined });
++
++  const handleModeChange = (next: QuizRenderMode) => {
++    if (next === "single") {
++      // Start on the first complete question rather than an empty choice.
++      const first = questionChoices.find((q) => q.valid) ?? questionChoices[0];
++      updateQuiz({ mode: next, itemId: settings?.itemId ?? first?.id });
++    } else {
++      updateQuiz({ mode: next, itemId: undefined });
++    }
++  };
++
++  if (!layer || layer.name !== "quiz") return null;
++
++  const hiddenCount = resolved?.invalid.length ?? 0;
++
++  return (
++    <SettingsPanel
++      title="Quiz"
++      isOpen={isOpen}
++      onToggle={() => setIsOpen(!isOpen)}
++    >
++      <div className="flex flex-col gap-2.5">
++        <div className="grid grid-cols-3 items-center">
++          <Label variant="muted">Quiz</Label>
++          <div className="col-span-2">
++            <Select
++              value={settings?.collectionId ?? ""}
++              onValueChange={handleCollectionChange}
++              disabled={quizCollections.length === 0}
++            >
++              <SelectTrigger className="w-full">
++                <SelectValue placeholder="Choose a quiz" />
++              </SelectTrigger>
++              <SelectContent>
++                {quizCollections.map((c) => (
++                  <SelectItem key={c.id} value={c.id}>
++                    {c.name}
++                  </SelectItem>
++                ))}
++              </SelectContent>
++            </Select>
++          </div>
++        </div>
++
++        {quizCollections.length === 0 ? (
++          <p className="text-xs text-muted-foreground">
++            No quiz collections yet. Create one from the Quiz sample in the CMS.
++          </p>
++        ) : null}
++
++        {settings?.collectionId ? (
++          <>
++            <div className="grid grid-cols-3 items-center">
++              <Label variant="muted">Show</Label>
++              <div className="col-span-2">
++                <Select
++                  value={mode}
++                  onValueChange={(v: QuizRenderMode) => handleModeChange(v)}
++                >
++                  <SelectTrigger className="w-full">
++                    <SelectValue />
++                  </SelectTrigger>
++                  <SelectContent>
++                    {MODE_OPTIONS.map((opt) => (
++                      <SelectItem key={opt.value} value={opt.value}>
++                        {opt.label}
++                      </SelectItem>
++                    ))}
++                  </SelectContent>
++                </Select>
++              </div>
++            </div>
++
++            {mode === "single" ? (
++              <div className="grid grid-cols-3 items-center">
++                <Label variant="muted">Question</Label>
++                <div className="col-span-2">
++                  <Select
++                    value={settings.itemId ?? ""}
++                    onValueChange={(itemId) => updateQuiz({ itemId })}
++                    disabled={questionChoices.length === 0}
++                  >
++                    <SelectTrigger className="w-full">
++                      <SelectValue placeholder="Choose a question" />
++                    </SelectTrigger>
++                    <SelectContent>
++                      {questionChoices.map((q) => (
++                        <SelectItem key={q.id} value={q.id}>
++                          {q.valid ? q.title : `${q.title} (incomplete)`}
++                        </SelectItem>
++                      ))}
++                    </SelectContent>
++                  </Select>
++                </div>
++              </div>
++            ) : (
++              <div className="flex items-center gap-2">
++                <Checkbox
++                  id="quiz-auto-advance"
++                  checked={!!settings.autoAdvance}
++                  onCheckedChange={(checked: boolean) =>
++                    updateQuiz({ autoAdvance: checked })
++                  }
++                />
++                <Label
++                  variant="muted"
++                  htmlFor="quiz-auto-advance"
++                  className="cursor-pointer"
++                >
++                  Auto-advance on single choice
++                </Label>
++              </div>
++            )}
++
++            {resolved && resolved.status !== "ok" ? (
++              <p className="text-xs text-muted-foreground">
++                {describeQuizStatus(resolved.status)}
++              </p>
++            ) : null}
++            {resolved?.status === "ok" ? (
++              <p className="text-xs text-muted-foreground">
++                {resolved.questions.length === 1
++                  ? "1 question"
++                  : `${resolved.questions.length} questions`}
++                {hiddenCount > 0 ? ` · ${hiddenCount} hidden (incomplete)` : ""}
++              </p>
++            ) : null}
++          </>
++        ) : null}
++      </div>
++    </SettingsPanel>
++  );
++}
+diff --git a/src/components/editor/LayerRenderer.tsx b/src/components/editor/LayerRenderer.tsx
+index 42f585e..697e9f8 100644
+--- a/src/components/editor/LayerRenderer.tsx
++++ b/src/components/editor/LayerRenderer.tsx
+@@ -163,6 +163,7 @@ import { getComponentVariantLayers } from "@/lib/component-variant-utils";
+ import { buildVideoEmbedUrl, isVideoProvider } from "@/lib/video-embed";
+ import { sanitizeSvgForInline } from "@/lib/assets/svg-sanitizer";
+ import { QuizRenderer } from "@/components/quiz/QuizRenderer";
++import { QuizLayerContent } from "@/components/editor/QuizLayerContent";
+ 
+ /**
+  * Build a map of layerId -> anchor value (attributes.id) for O(1) anchor resolution
+@@ -3614,10 +3615,10 @@ const LayerItemImpl: React.FC<{
+       );
+     }
+ 
+-    // Handle Quiz layers — questions are resolved upstream into `_quizQuestions`
++    // Handle Quiz layers. Questions arrive pre-resolved in `_quizQuestions`
++    // (public renderer); otherwise the editor resolves them from the CMS stores.
+     if (layer.name === "quiz") {
+-      const quizQuestions = layer._quizQuestions;
+-      const hasQuestions = !!quizQuestions && quizQuestions.length > 0;
++      const preResolved = layer._quizQuestions;
+       return (
+         <div
+           data-layer-id={layer.id}
+@@ -3626,13 +3627,15 @@ const LayerItemImpl: React.FC<{
+           style={mergedStyle}
+           {...(isEditMode && !isEditing ? elementProps : {})}
+         >
+-          {hasQuestions ? (
+-            <QuizRenderer questions={quizQuestions} preview={isEditMode} />
+-          ) : isEditMode ? (
+-            <div className="flex items-center justify-center rounded-lg border border-dashed p-6 text-xs text-muted-foreground">
+-              Quiz questions will appear here
+-            </div>
+-          ) : null}
++          {preResolved && preResolved.length > 0 ? (
++            <QuizRenderer
++              questions={preResolved}
++              preview={isEditMode}
++              autoAdvance={layer.settings?.quiz?.autoAdvance}
++            />
++          ) : (
++            <QuizLayerContent layer={layer} preview={isEditMode} />
++          )}
+         </div>
+       );
+     }
+diff --git a/src/components/editor/QuizLayerContent.tsx b/src/components/editor/QuizLayerContent.tsx
+new file mode 100644
+index 0000000..ffecafb
+--- /dev/null
++++ b/src/components/editor/QuizLayerContent.tsx
+@@ -0,0 +1,91 @@
++// path: src/components/editor/QuizLayerContent.tsx
++"use client";
++
++/**
++ * Editor-side content of a `quiz` layer: resolves the layer's settings against
++ * the CMS stores and renders the quiz, or a placeholder explaining why not.
++ *
++ * Kept out of `LayerRenderer` (which is already huge, and where hooks can't sit
++ * behind a layer-type branch). When a layer arrives with `_quizQuestions`
++ * already resolved — the public renderer's path — `LayerRenderer` skips this.
++ */
++
++import * as React from "react";
++
++import { QuizRenderer } from "@/components/quiz/QuizRenderer";
++import { useQuizLayerData } from "@/hooks/use-quiz-layer-data";
++import { describeQuizStatus, resolveQuizQuestions } from "@/lib/quiz";
++import type { Layer } from "@/types/funnel";
++
++function Placeholder({ children }: { children: React.ReactNode }) {
++  return (
++    <div className="flex items-center justify-center rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">
++      {children}
++    </div>
++  );
++}
++
++export function QuizLayerContent({
++  layer,
++  preview,
++}: {
++  layer: Layer;
++  /** Canvas edit mode: render inert so clicks select the layer. */
++  preview: boolean;
++}) {
++  const settings = layer.settings?.quiz;
++  const { fields, items, isLoading, error, assets } = useQuizLayerData(
++    layer.id,
++    settings?.collectionId,
++  );
++
++  const resolved = React.useMemo(
++    () =>
++      fields && items
++        ? resolveQuizQuestions({
++            fields,
++            items,
++            mode: settings?.mode,
++            itemId: settings?.itemId,
++            assets,
++          })
++        : null,
++    [fields, items, settings?.mode, settings?.itemId, assets],
++  );
++
++  if (!settings?.collectionId) {
++    return (
++      <Placeholder>Choose a quiz collection in the settings panel.</Placeholder>
++    );
++  }
++  if (error) {
++    return <Placeholder>Couldn&apos;t load the quiz questions.</Placeholder>;
++  }
++  if (!resolved) {
++    return (
++      <Placeholder>
++        {isLoading ? "Loading quiz…" : "Quiz questions will appear here."}
++      </Placeholder>
++    );
++  }
++  if (resolved.status !== "ok") {
++    return <Placeholder>{describeQuizStatus(resolved.status)}</Placeholder>;
++  }
++
++  return (
++    <>
++      <QuizRenderer
++        questions={resolved.questions}
++        preview={preview}
++        autoAdvance={settings.autoAdvance}
++      />
++      {preview && resolved.invalid.length > 0 ? (
++        <p className="mt-2 text-xs text-muted-foreground">
++          {resolved.invalid.length === 1
++            ? "1 question is hidden because it is incomplete."
++            : `${resolved.invalid.length} questions are hidden because they are incomplete.`}
++        </p>
++      ) : null}
++    </>
++  );
++}
+diff --git a/src/components/quiz/QuizRenderer.tsx b/src/components/quiz/QuizRenderer.tsx
+index 5109471..365fd9b 100644
+--- a/src/components/quiz/QuizRenderer.tsx
++++ b/src/components/quiz/QuizRenderer.tsx
+@@ -22,7 +22,12 @@ import {
+   type QuizAnswers,
+   type QuizQuestion,
+ } from "@/lib/quiz";
+-import { QuizInput, QuizMediaView, quizErrorText } from "./quiz-inputs";
++import {
++  QuizFlowContext,
++  QuizInput,
++  QuizMediaView,
++  quizErrorText,
++} from "./quiz-inputs";
+ 
+ export interface QuizRendererProps {
+   /**
+@@ -37,6 +42,12 @@ export interface QuizRendererProps {
+    * select the layer instead of answering.
+    */
+   preview?: boolean;
++  /**
++   * Steps: advance as soon as a single-choice option is picked. Never on the
++   * last question (the respondent submits explicitly) and never for multiple
++   * choice, text, numeric or slider questions.
++   */
++  autoAdvance?: boolean;
+   className?: string;
+ }
+ 
+@@ -51,8 +62,17 @@ export function QuizRenderer({
+   questions,
+   onSubmit,
+   preview = false,
++  autoAdvance = false,
+   className,
+ }: QuizRendererProps) {
++  const flow = React.useMemo(
++    () => ({
++      autoAdvance,
++      lastQuestionId: questions[questions.length - 1]?.id ?? null,
++    }),
++    [autoAdvance, questions],
++  );
++
+   // Mirrors the rendered items so the primitive can assign shortcuts/order and
+   // warn (in dev) when the two drift apart. `required` MUST match each Item.
+   const items = React.useMemo(
+@@ -71,51 +91,56 @@ export function QuizRenderer({
+   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+     event.preventDefault();
+     if (preview) return;
+-    const answers = readQuizAnswers(questions, new FormData(event.currentTarget));
++    const answers = readQuizAnswers(
++      questions,
++      new FormData(event.currentTarget),
++    );
+     void onSubmit?.(answers);
+   }
+ 
+   if (questions.length === 0) return null;
+ 
+   return (
+-    <Questionnaire
+-      items={items}
+-      // Enables native constraint checks (numeric min/max, text maxLength) on
+-      // answered controls; "required"/"skipped" is the primitive's own logic.
+-      noValidate={false}
+-      onSubmit={handleSubmit}
+-      inert={preview || undefined}
+-      className={cn(preview && "pointer-events-none", className)}
+-    >
+-      {questions.length > 1 ? <QuestionnaireProgress /> : null}
++    <QuizFlowContext.Provider value={flow}>
++      <Questionnaire
++        items={items}
++        // Enables native constraint checks (numeric min/max, text maxLength) on
++        // answered controls; "required"/"skipped" is the primitive's own logic.
++        noValidate={false}
++        onSubmit={handleSubmit}
++        inert={preview || undefined}
++        className={cn(preview && "pointer-events-none", className)}
++      >
++        {questions.length > 1 ? <QuestionnaireProgress /> : null}
+ 
+-      {questions.map((question) => (
+-        <QuestionnaireItem
+-          key={question.id}
+-          name={question.id}
+-          required={question.required}
+-          multiple={question.type === "multiple_choice"}
+-        >
+-          <QuestionnaireTitle className="text-xl">
+-            {question.title}
+-          </QuestionnaireTitle>
+-          {question.showDescription && question.description ? (
+-            <QuestionnaireDescription className="text-sm">
+-              {question.description}
+-            </QuestionnaireDescription>
+-          ) : null}
+-          <QuizMediaView media={question.media} />
+-          <QuizInput question={question} />
+-          <QuestionnaireError>{quizErrorText(question)}</QuestionnaireError>
+-        </QuestionnaireItem>
+-      ))}
++        {questions.map((question) => (
++          <QuestionnaireItem
++            key={question.id}
++            name={question.id}
++            required={question.required}
++            multiple={question.type === "multiple_choice"}
++          >
++            <QuestionnaireTitle className="text-xl">
++              {question.title}
++            </QuestionnaireTitle>
++            {question.showDescription && question.description ? (
++              <QuestionnaireDescription className="text-sm">
++                {question.description}
++              </QuestionnaireDescription>
++            ) : null}
++            <QuizMediaView media={question.media} />
++            <QuizInput question={question} />
++            <QuestionnaireError>{quizErrorText(question)}</QuestionnaireError>
++          </QuestionnaireItem>
++        ))}
+ 
+-      <QuestionnaireActions>
+-        <QuestionnairePrevious />
+-        <QuestionnaireSkip />
+-        <QuestionnaireNext />
+-        <QuestionnaireSubmit />
+-      </QuestionnaireActions>
+-    </Questionnaire>
++        <QuestionnaireActions>
++          <QuestionnairePrevious />
++          <QuestionnaireSkip />
++          <QuestionnaireNext />
++          <QuestionnaireSubmit />
++        </QuestionnaireActions>
++      </Questionnaire>
++    </QuizFlowContext.Provider>
+   );
+ }
+diff --git a/src/components/quiz/quiz-inputs.tsx b/src/components/quiz/quiz-inputs.tsx
+index 503cf11..93cecaa 100644
+--- a/src/components/quiz/quiz-inputs.tsx
++++ b/src/components/quiz/quiz-inputs.tsx
+@@ -63,6 +63,35 @@ export function QuizMediaView({ media }: { media: QuizMedia | null }) {
+   );
+ }
+ 
++// ─── Flow context ────────────────────────────────────────────────────────────
++
++/**
++ * What an input may ask of the surrounding flow. Kept as context (rather than
++ * props) so the dispatch table stays a plain `question → input` mapping.
++ */
++export interface QuizFlow {
++  /** Move on as soon as a single-choice option is picked (not on the last question). */
++  autoAdvance: boolean;
++  lastQuestionId: string | null;
++}
++
++export const QuizFlowContext = React.createContext<QuizFlow>({
++  autoAdvance: false,
++  lastQuestionId: null,
++});
++
++/** Brief pause so the selection is visible before the step changes. */
++const AUTO_ADVANCE_DELAY_MS = 150;
++
++function advanceFrom(element: HTMLElement) {
++  const form = element.closest("form");
++  window.setTimeout(() => {
++    form
++      ?.querySelector<HTMLButtonElement>('[data-slot="questionnaire-next"]')
++      ?.click();
++  }, AUTO_ADVANCE_DELAY_MS);
++}
++
+ // ─── Choice (single + multiple) ──────────────────────────────────────────────
+ 
+ /**
+@@ -74,8 +103,16 @@ function ChoiceInput({
+ }: {
+   question: QuestionOf<"single_choice" | "multiple_choice">;
+ }) {
++  const flow = React.useContext(QuizFlowContext);
++  const advances =
++    flow.autoAdvance &&
++    question.type === "single_choice" &&
++    question.id !== flow.lastQuestionId;
++
+   return (
+-    <QuestionnaireChoices>
++    <QuestionnaireChoices
++      onChange={advances ? (e) => advanceFrom(e.currentTarget) : undefined}
++    >
+       {question.options.map((option) => (
+         <QuestionnaireChoice
+           key={option.id}
+@@ -92,7 +129,9 @@ function ChoiceInput({
+             />
+           ) : null}
+           <span className="font-medium">
+-            {option.icon ? <span aria-hidden="true">{option.icon} </span> : null}
++            {option.icon ? (
++              <span aria-hidden="true">{option.icon} </span>
++            ) : null}
+             {option.title}
+           </span>
+           {option.description ? (
+diff --git a/src/hooks/use-quiz-layer-data.ts b/src/hooks/use-quiz-layer-data.ts
+new file mode 100644
+index 0000000..2aca44d
+--- /dev/null
++++ b/src/hooks/use-quiz-layer-data.ts
+@@ -0,0 +1,69 @@
++// path: src/hooks/use-quiz-layer-data.ts
++"use client";
++
++import { useEffect, useMemo } from "react";
++
++import type { QuizAssetLookup } from "@/lib/quiz";
++import { useAssetsStore } from "@/stores/editor/useAssetsStore";
++import { useCollectionLayerStore } from "@/stores/editor/useCollectionLayerStore";
++import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
++
++/**
++ * A quiz layer must see EVERY question, so it asks for the largest page the
++ * read API allows (its default is 25, which would silently truncate a quiz).
++ */
++export const QUIZ_FETCH_LIMIT = 200;
++
++/**
++ * Editor-side data for a `quiz` layer: the quiz collection's fields, its items
++ * (through the same per-layer store collection layers use, so CMS edits
++ * refresh the canvas) and an asset lookup for question/option media.
++ *
++ * Safe to call from several components for the same layer (canvas + settings
++ * panel): the store de-duplicates identical requests.
++ */
++export function useQuizLayerData(
++  layerId: string,
++  collectionId: string | undefined,
++) {
++  const fields = useCollectionsStore((s) =>
++    collectionId ? s.fields[collectionId] : undefined,
++  );
++  const loadFields = useCollectionsStore((s) => s.loadFields);
++
++  const items = useCollectionLayerStore((s) => s.layerData[layerId]);
++  const isLoading = useCollectionLayerStore((s) => !!s.loading[layerId]);
++  const error = useCollectionLayerStore((s) => s.error[layerId] ?? null);
++  // Bumped when CMS edits invalidate layer data, so the effect below refetches.
++  const invalidationKey = useCollectionLayerStore((s) => s.invalidationKey);
++  const fetchLayerData = useCollectionLayerStore((s) => s.fetchLayerData);
++
++  const assetsById = useAssetsStore((s) => s.assetsById);
++  const getAsset = useAssetsStore((s) => s.getAsset);
++
++  useEffect(() => {
++    if (collectionId && !fields) void loadFields(collectionId);
++  }, [collectionId, fields, loadFields]);
++
++  useEffect(() => {
++    if (!layerId || !collectionId) return;
++    void fetchLayerData(
++      layerId,
++      collectionId,
++      undefined,
++      "asc",
++      QUIZ_FETCH_LIMIT,
++      0,
++    );
++  }, [layerId, collectionId, invalidationKey, fetchLayerData]);
++
++  // `getAsset` queues a batched lookup on a cache miss and returns null; the
++  // store then updates `assetsById`, which re-creates this lookup and so
++  // re-resolves the questions with the URL filled in.
++  const assets = useMemo<QuizAssetLookup>(
++    () => (id) => assetsById[id] ?? getAsset(id),
++    [assetsById, getAsset],
++  );
++
++  return { fields, items, isLoading, error, assets };
++}
+diff --git a/src/lib/quiz/index.ts b/src/lib/quiz/index.ts
+index 539f2a7..f4dd3d1 100644
+--- a/src/lib/quiz/index.ts
++++ b/src/lib/quiz/index.ts
+@@ -5,3 +5,4 @@ export * from "./options";
+ export * from "./validate";
+ export * from "./normalize";
+ export * from "./answers";
++export * from "./resolve";
+diff --git a/src/lib/quiz/resolve.ts b/src/lib/quiz/resolve.ts
+new file mode 100644
+index 0000000..12c68d5
+--- /dev/null
++++ b/src/lib/quiz/resolve.ts
+@@ -0,0 +1,121 @@
++// path: src/lib/quiz/resolve.ts
++
++import {
++  normalizeQuizQuestions,
++  type NormalizedQuestions,
++  type QuizAssetLookup,
++  type QuizItemInput,
++} from "./normalize";
++import type { QuizQuestion } from "./types";
++import {
++  resolveQuizSchema,
++  type QuizSchema,
++  type QuizSchemaField,
++} from "./validate";
++
++/**
++ * Turns a collection's fields + items into the ordered questions a `quiz`
++ * layer renders. Pure and isomorphic on purpose: the editor canvas feeds it
++ * from its stores today, and the public funnel renderer will feed it from the
++ * server (as `Layer._quizQuestions`) without a second implementation.
++ */
++
++/** Matches `QuizSettings["mode"]`: one question, or every question as steps. */
++export type QuizRenderMode = "single" | "steps";
++
++export type QuizResolveStatus =
++  | "ok"
++  /** The collection is missing the structural quiz fields. */
++  | "not_a_quiz"
++  /** Quiz-shaped, but it has no items. */
++  | "empty"
++  /** `single` mode with no question chosen yet. */
++  | "no_item_selected"
++  /** `single` mode, but the chosen item no longer exists. */
++  | "item_not_found"
++  /** There are items, but every one failed normalisation. */
++  | "none_valid";
++
++export interface ResolveQuizInput {
++  fields: ReadonlyArray<QuizSchemaField>;
++  items: ReadonlyArray<QuizItemInput>;
++  /** Defaults to "steps". */
++  mode?: QuizRenderMode;
++  /** `single` mode: the CMS item to render. */
++  itemId?: string;
++  assets?: QuizAssetLookup;
++}
++
++export interface ResolvedQuiz {
++  status: QuizResolveStatus;
++  /** Valid questions to render, in order. Empty unless `status` is "ok". */
++  questions: QuizQuestion[];
++  /** Items (within the selection) that failed normalisation, with why. */
++  invalid: NormalizedQuestions["invalid"];
++  /** Null when the collection isn't quiz-shaped. */
++  schema: QuizSchema | null;
++  /** ALL of the collection's items in display order, regardless of mode. */
++  items: QuizItemInput[];
++}
++
++export function resolveQuizQuestions(input: ResolveQuizInput): ResolvedQuiz {
++  const { fields, mode = "steps", itemId, assets } = input;
++
++  const schema = resolveQuizSchema(fields);
++  // Stable display order: manual order, then id so ties never reshuffle.
++  const items = [...input.items].sort(
++    (a, b) => a.manual_order - b.manual_order || a.id.localeCompare(b.id),
++  );
++
++  const result = (
++    status: QuizResolveStatus,
++    questions: QuizQuestion[] = [],
++    invalid: NormalizedQuestions["invalid"] = [],
++  ): ResolvedQuiz => ({ status, questions, invalid, schema, items });
++
++  if (!schema) return result("not_a_quiz");
++  if (items.length === 0) return result("empty");
++
++  let selected = items;
++  if (mode === "single") {
++    if (!itemId) return result("no_item_selected");
++    const found = items.find((item) => item.id === itemId);
++    if (!found) return result("item_not_found");
++    selected = [found];
++  }
++
++  const { questions, invalid } = normalizeQuizQuestions(
++    selected,
++    schema,
++    assets,
++  );
++  return result(questions.length > 0 ? "ok" : "none_valid", questions, invalid);
++}
++
++/** The question's title as stored, for pickers and diagnostics (even if invalid). */
++export function quizItemTitle(
++  schema: QuizSchema | null,
++  item: QuizItemInput,
++): string {
++  const fieldId = schema?.fieldIdByRole.title;
++  const title = fieldId ? item.values[fieldId]?.trim() : "";
++  return title || "Untitled question";
++}
++
++/** Editor-facing explanation for a non-"ok" status. */
++export function describeQuizStatus(status: QuizResolveStatus): string {
++  switch (status) {
++    case "ok":
++      return "";
++    case "not_a_quiz":
++      return "This collection isn't a quiz. Choose a quiz collection.";
++    case "empty":
++      return "This quiz has no questions yet. Add some in the CMS.";
++    case "no_item_selected":
++      return "Choose which question to show.";
++    case "item_not_found":
++      return "The chosen question no longer exists. Choose another.";
++    case "none_valid":
++      return "None of the questions are complete enough to show. Check them in the CMS.";
++  }
++}
+diff --git a/src/types/funnel.ts b/src/types/funnel.ts
+index b3382bf..955136d 100644
+--- a/src/types/funnel.ts
++++ b/src/types/funnel.ts
+@@ -704,6 +704,7 @@ export interface QuizSettings {
+   collectionId?: string; // Quiz-shaped collection to render
+   mode?: "single" | "steps"; // one question vs. all questions as steps (default "steps")
+   itemId?: string; // "single" mode: the question (collection item) to render
++  autoAdvance?: boolean; // steps mode: move on as soon as a single-choice option is picked
+ }
+ 
+ export type MapProvider = "mapbox" | "google";
+diff --git a/tests/quiz/quiz-layer-content.test.ts b/tests/quiz/quiz-layer-content.test.ts
+new file mode 100644
+index 0000000..5c47a70
+--- /dev/null
++++ b/tests/quiz/quiz-layer-content.test.ts
+@@ -0,0 +1,131 @@
++// @vitest-environment jsdom
++import "../file-manager/jsdom-polyfills";
++import { createElement as h } from "react";
++import { cleanup, render, screen } from "@testing-library/react";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++// The stores transitively import server-action modules that boot auth/env;
++// none of that is exercised here (the repo's convention for store-backed tests).
++vi.mock("@/lib/auth/auth", () => ({ auth: {}, getServerSession: vi.fn() }));
++vi.mock("@/lib/editor/editor-read-api", () => ({
++  collectionsReadApi: { getItems: vi.fn(), getFields: vi.fn(), getAllFields: vi.fn() },
++  assetsReadApi: { fetchPage: vi.fn(), getByIds: vi.fn(), getFolders: vi.fn() },
++  pagesReadApi: { getLayers: vi.fn() },
++}));
++vi.mock("@/lib/editor/editor-collection-write-api", () => ({ collectionsWriteApi: {} }));
++vi.mock("@/lib/editor/editor-asset-write-api", () => ({ assetsWriteApi: {}, assetFoldersApi: {}, assetsApi: {} }));
++
++import { QuizLayerContent } from "@/components/editor/QuizLayerContent";
++import { QUIZ_FETCH_LIMIT } from "@/hooks/use-quiz-layer-data";
++import { useCollectionLayerStore } from "@/stores/editor/useCollectionLayerStore";
++import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
++import type { CollectionItemWithValues, Layer } from "@/types/funnel";
++import { sampleFields, sampleSchema } from "./helpers";
++
++const COLLECTION = "col-quiz";
++const LAYER = "layer-quiz";
++const f = sampleSchema().fieldIdByRole;
++const OPTIONS = JSON.stringify([
++  { id: "opt_aaa", title: "Alpha", score: 1 },
++  { id: "opt_bbb", title: "Beta", score: 2 },
++]);
++
++function item(id: string, order: number, title: string, valid = true): CollectionItemWithValues {
++  return {
++    id,
++    collection_id: COLLECTION,
++    manual_order: order,
++    created_at: "",
++    updated_at: "",
++    deleted_at: null,
++    is_published: false,
++    is_publishable: true,
++    content_hash: null,
++    values: {
++      [f.title!]: title,
++      [f.questionType!]: "Single choice",
++      ...(valid ? { [f.options!]: OPTIONS } : {}),
++    },
++  };
++}
++
++const layer = (quiz?: Layer["settings"] extends infer S ? NonNullable<S>["quiz"] : never): Layer =>
++  ({ id: LAYER, name: "quiz", settings: { quiz } }) as unknown as Layer;
++
++/** Seeds the stores so `fetchLayerData` sees its config as already fetched and
++ *  never touches the network. */
++function seed(items: CollectionItemWithValues[]) {
++  useCollectionsStore.setState({ fields: { [COLLECTION]: sampleFields() as never } });
++  useCollectionLayerStore.setState({
++    layerData: { [LAYER]: items },
++    layerConfig: {
++      [LAYER]: {
++        collectionId: COLLECTION,
++        sortBy: undefined,
++        sortOrder: "asc",
++        limit: QUIZ_FETCH_LIMIT,
++        offset: 0,
++        filters: undefined,
++      },
++    },
++    loading: {},
++    error: {},
++  });
++}
++
++beforeEach(() => {
++  useCollectionsStore.setState({ fields: {} });
++  useCollectionLayerStore.setState({ layerData: {}, layerConfig: {}, loading: {}, error: {} });
++});
++afterEach(cleanup);
++
++describe("QuizLayerContent", () => {
++  it("asks the user to pick a collection when none is set", () => {
++    render(h(QuizLayerContent, { layer: layer(), preview: true }));
++    expect(screen.getByText(/Choose a quiz collection/)).toBeTruthy();
++  });
++
++  it("renders the collection's questions as steps, in order", () => {
++    seed([item("b", 2, "Second question"), item("a", 1, "First question")]);
++    render(h(QuizLayerContent, { layer: layer({ collectionId: COLLECTION }), preview: true }));
++    expect(screen.getByText("Question 1 of 2")).toBeTruthy();
++    const titles = screen.getAllByText(/question$/).map((n) => n.textContent);
++    expect(titles).toEqual(["First question", "Second question"]);
++  });
++
++  it("single mode renders just the chosen question with no progress", () => {
++    seed([item("a", 1, "First question"), item("b", 2, "Second question")]);
++    render(
++      h(QuizLayerContent, {
++        layer: layer({ collectionId: COLLECTION, mode: "single", itemId: "b" }),
++        preview: true,
++      }),
++    );
++    expect(screen.queryByText("Second question")).toBeTruthy();
++    expect(screen.queryByText("First question")).toBeNull();
++    expect(screen.queryByText(/Question 1 of/)).toBeNull();
++  });
++
++  it("explains a single-mode layer with no question chosen", () => {
++    seed([item("a", 1, "First question")]);
++    render(h(QuizLayerContent, { layer: layer({ collectionId: COLLECTION, mode: "single" }), preview: true }));
++    expect(screen.getByText("Choose which question to show.")).toBeTruthy();
++  });
++
++  it("notes hidden incomplete questions in the editor only", () => {
++    seed([item("a", 1, "Good question"), item("bad", 2, "Broken question", false)]);
++    const { unmount } = render(h(QuizLayerContent, { layer: layer({ collectionId: COLLECTION }), preview: true }));
++    expect(screen.getByText(/1 question is hidden/)).toBeTruthy();
++    expect(screen.queryByText("Broken question")).toBeNull();
++    unmount();
++    render(h(QuizLayerContent, { layer: layer({ collectionId: COLLECTION }), preview: false }));
++    expect(screen.queryByText(/hidden/)).toBeNull();
++  });
++
++  it("shows the load error instead of questions", () => {
++    seed([]);
++    useCollectionLayerStore.setState({ error: { [LAYER]: "boom" } });
++    render(h(QuizLayerContent, { layer: layer({ collectionId: COLLECTION }), preview: true }));
++    expect(screen.getByText(/Couldn.t load the quiz questions/)).toBeTruthy();
++  });
++});
+diff --git a/tests/quiz/quiz-renderer-interaction.test.ts b/tests/quiz/quiz-renderer-interaction.test.ts
+index ed53d7d..a288d0a 100644
+--- a/tests/quiz/quiz-renderer-interaction.test.ts
++++ b/tests/quiz/quiz-renderer-interaction.test.ts
+@@ -139,3 +139,38 @@ describe("QuizRenderer interaction", () => {
+     expect(onSubmit).not.toHaveBeenCalled();
+   });
+ });
++
++describe("QuizRenderer auto-advance", () => {
++  const second = (): QuizQuestion => ({ ...single(), id: "q-second", title: "Second" });
++
++  it("advances after a single-choice pick, but never on the last question", async () => {
++    const user = userEvent.setup();
++    const onSubmit = vi.fn();
++    render(h(QuizRenderer, { questions: [single(), second()], onSubmit, autoAdvance: true }));
++
++    expect(screen.getByText("Question 1 of 2")).toBeTruthy();
++    await user.click(screen.getAllByLabelText("Option a")[0]!);
++    expect(await screen.findByText("Question 2 of 2")).toBeTruthy();
++
++    // Last question: picking an option must NOT submit; Submit stays explicit.
++    await user.click(screen.getAllByLabelText("Option b")[1]!);
++    await new Promise((r) => setTimeout(r, 300));
++    expect(onSubmit).not.toHaveBeenCalled();
++    await user.click(screen.getByRole("button", { name: "Submit" }));
++    expect(onSubmit).toHaveBeenCalledTimes(1);
++  });
++
++  it("does not advance when the setting is off, or for multiple choice", async () => {
++    const user = userEvent.setup();
++    render(h(QuizRenderer, { questions: [single(), second()] }));
++    await user.click(screen.getAllByLabelText("Option a")[0]!);
++    await new Promise((r) => setTimeout(r, 300));
++    expect(screen.getByText("Question 1 of 2")).toBeTruthy();
++
++    cleanup();
++    render(h(QuizRenderer, { questions: [multi, second()], autoAdvance: true }));
++    await user.click(screen.getByLabelText("Option x"));
++    await new Promise((r) => setTimeout(r, 300));
++    expect(screen.getByText("Question 1 of 2")).toBeTruthy();
++  });
++});
+diff --git a/tests/quiz/quiz-resolve.test.ts b/tests/quiz/quiz-resolve.test.ts
+new file mode 100644
+index 0000000..1f8064d
+--- /dev/null
++++ b/tests/quiz/quiz-resolve.test.ts
+@@ -0,0 +1,114 @@
++import { describe, expect, it } from "vitest";
++
++import {
++  describeQuizStatus,
++  quizItemTitle,
++  resolveQuizQuestions,
++  type QuizItemInput,
++} from "@/lib/quiz";
++import { sampleFields, sampleSchema } from "./helpers";
++
++const schema = sampleSchema();
++const f = schema.fieldIdByRole;
++const fields = sampleFields();
++
++const OPTIONS = JSON.stringify([
++  { id: "opt_aaa", title: "A", score: 1 },
++  { id: "opt_bbb", title: "B", score: 2 },
++]);
++
++function item(
++  id: string,
++  order: number,
++  values: Partial<Record<keyof typeof f, string>>,
++): QuizItemInput {
++  const v: Record<string, string> = {};
++  for (const [role, value] of Object.entries(values)) v[f[role as keyof typeof f]!] = value as string;
++  return { id, collection_id: "col-1", manual_order: order, values: v };
++}
++
++const q = (id: string, order: number, title = id) =>
++  item(id, order, { title, questionType: "Single choice", options: OPTIONS });
++/** Missing options → fails normalisation. */
++const broken = (id: string, order: number) =>
++  item(id, order, { title: id, questionType: "Single choice" });
++
++describe("resolveQuizQuestions", () => {
++  it("steps mode (default): every valid question, in manual order", () => {
++    const r = resolveQuizQuestions({ fields, items: [q("c", 3), q("a", 1), q("b", 2)] });
++    expect(r.status).toBe("ok");
++    expect(r.questions.map((x) => x.id)).toEqual(["a", "b", "c"]);
++  });
++
++  it("breaks manual-order ties by id so the order never reshuffles", () => {
++    const r = resolveQuizQuestions({ fields, items: [q("z", 1), q("m", 1), q("a", 1)] });
++    expect(r.questions.map((x) => x.id)).toEqual(["a", "m", "z"]);
++  });
++
++  it("reports invalid items but still renders the valid ones", () => {
++    const r = resolveQuizQuestions({ fields, items: [q("a", 1), broken("bad", 2), q("c", 3)] });
++    expect(r.status).toBe("ok");
++    expect(r.questions.map((x) => x.id)).toEqual(["a", "c"]);
++    expect(r.invalid.map((x) => x.itemId)).toEqual(["bad"]);
++  });
++
++  it("single mode renders exactly the chosen item", () => {
++    const r = resolveQuizQuestions({
++      fields,
++      items: [q("a", 1), q("b", 2)],
++      mode: "single",
++      itemId: "b",
++    });
++    expect(r.status).toBe("ok");
++    expect(r.questions.map((x) => x.id)).toEqual(["b"]);
++    // The picker still sees everything.
++    expect(r.items.map((x) => x.id)).toEqual(["a", "b"]);
++  });
++
++  it("single mode statuses: nothing chosen, chosen item gone, chosen item invalid", () => {
++    const items = [q("a", 1), broken("bad", 2)];
++    expect(resolveQuizQuestions({ fields, items, mode: "single" }).status).toBe("no_item_selected");
++    expect(resolveQuizQuestions({ fields, items, mode: "single", itemId: "gone" }).status).toBe("item_not_found");
++    const r = resolveQuizQuestions({ fields, items, mode: "single", itemId: "bad" });
++    expect(r.status).toBe("none_valid");
++    expect(r.invalid).toHaveLength(1);
++  });
++
++  it("reports a non-quiz collection, an empty quiz, and an all-invalid quiz", () => {
++    const plain = [{ id: "x", key: "name", type: "text", data: null }];
++    expect(resolveQuizQuestions({ fields: plain, items: [q("a", 1)] }).status).toBe("not_a_quiz");
++    expect(resolveQuizQuestions({ fields, items: [] }).status).toBe("empty");
++    expect(resolveQuizQuestions({ fields, items: [broken("a", 1), broken("b", 2)] }).status).toBe("none_valid");
++  });
++
++  it("resolves asset urls through the lookup", () => {
++    const ASSET = "33333333-3333-4333-8333-333333333333";
++    const withImage = item("img", 1, {
++      title: "Img",
++      questionType: "Single choice",
++      options: JSON.stringify([{ id: "opt_aaa", title: "A", score: 1, image: { asset_id: ASSET } }, { id: "opt_bbb", title: "B", score: 1 }]),
++    });
++    const r = resolveQuizQuestions({
++      fields,
++      items: [withImage],
++      assets: (id) => (id === ASSET ? { public_url: "https://cdn/x.png" } : null),
++    });
++    const question = r.questions[0];
++    expect(question?.type === "single_choice" && question.options[0]?.image?.url).toBe("https://cdn/x.png");
++  });
++});
++
++describe("quizItemTitle / describeQuizStatus", () => {
++  it("reads the title even for an invalid item, with a fallback", () => {
++    expect(quizItemTitle(schema, broken("bad", 1))).toBe("bad");
++    expect(quizItemTitle(schema, item("e", 1, {}))).toBe("Untitled question");
++    expect(quizItemTitle(null, q("a", 1))).toBe("Untitled question");
++  });
++
++  it("has editor copy for every non-ok status and none for ok", () => {
++    expect(describeQuizStatus("ok")).toBe("");
++    for (const s of ["not_a_quiz", "empty", "no_item_selected", "item_not_found", "none_valid"] as const) {
++      expect(describeQuizStatus(s).length).toBeGreaterThan(0);
++    }
++  });
++});
+diff --git a/tests/quiz/quiz-settings-panel.test.ts b/tests/quiz/quiz-settings-panel.test.ts
+new file mode 100644
+index 0000000..1377c1a
+--- /dev/null
++++ b/tests/quiz/quiz-settings-panel.test.ts
+@@ -0,0 +1,150 @@
++// @vitest-environment jsdom
++import "../file-manager/jsdom-polyfills";
++import { createElement as h } from "react";
++import { cleanup, render, screen, within } from "@testing-library/react";
++import userEvent from "@testing-library/user-event";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++vi.mock("@/lib/auth/auth", () => ({ auth: {}, getServerSession: vi.fn() }));
++vi.mock("@/lib/editor/editor-read-api", () => ({
++  collectionsReadApi: { getItems: vi.fn(), getFields: vi.fn(), getAllFields: vi.fn() },
++  assetsReadApi: { fetchPage: vi.fn(), getByIds: vi.fn(), getFolders: vi.fn() },
++  pagesReadApi: { getLayers: vi.fn() },
++}));
++vi.mock("@/lib/editor/editor-collection-write-api", () => ({ collectionsWriteApi: {} }));
++vi.mock("@/lib/editor/editor-asset-write-api", () => ({ assetsWriteApi: {}, assetFoldersApi: {}, assetsApi: {} }));
++
++import QuizSettingsPanel from "@/app/(main)/campaign/[campaignId]/edit/_components/editorRightPanel/QuizSettings";
++import { QUIZ_FETCH_LIMIT } from "@/hooks/use-quiz-layer-data";
++import { useCollectionLayerStore } from "@/stores/editor/useCollectionLayerStore";
++import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
++import type { Collection, CollectionItemWithValues, Layer } from "@/types/funnel";
++import { sampleFields, sampleSchema } from "./helpers";
++
++const QUIZ = "col-quiz";
++const BLOG = "col-blog";
++const LAYER = "layer-quiz";
++const f = sampleSchema().fieldIdByRole;
++const OPTIONS = JSON.stringify([
++  { id: "opt_aaa", title: "Alpha", score: 1 },
++  { id: "opt_bbb", title: "Beta", score: 2 },
++]);
++
++const collection = (id: string, name: string): Collection =>
++  ({ id, name, uuid: id, order: 0, created_at: "", updated_at: "", deleted_at: null, sorting: null, is_published: false }) as Collection;
++
++function item(id: string, order: number, title: string, valid = true): CollectionItemWithValues {
++  return {
++    id,
++    collection_id: QUIZ,
++    manual_order: order,
++    created_at: "",
++    updated_at: "",
++    deleted_at: null,
++    is_published: false,
++    is_publishable: true,
++    content_hash: null,
++    values: {
++      [f.title!]: title,
++      [f.questionType!]: "Single choice",
++      ...(valid ? { [f.options!]: OPTIONS } : {}),
++    },
++  };
++}
++
++function seed(items: CollectionItemWithValues[] = []) {
++  useCollectionsStore.setState({
++    collections: [collection(QUIZ, "Onboarding quiz"), collection(BLOG, "Blog posts")],
++    fields: {
++      [QUIZ]: sampleFields() as never,
++      [BLOG]: [{ id: "t", key: "name", type: "text", data: null }] as never,
++    },
++  });
++  useCollectionLayerStore.setState({
++    layerData: { [LAYER]: items },
++    layerConfig: {
++      [LAYER]: { collectionId: QUIZ, sortBy: undefined, sortOrder: "asc", limit: QUIZ_FETCH_LIMIT, offset: 0, filters: undefined },
++    },
++    loading: {},
++    error: {},
++  });
++}
++
++const quizLayer = (quiz?: Record<string, unknown>): Layer =>
++  ({ id: LAYER, name: "quiz", settings: { other: 1, quiz } }) as unknown as Layer;
++
++beforeEach(() => seed());
++afterEach(cleanup);
++
++describe("QuizSettingsPanel", () => {
++  it("renders nothing for non-quiz layers and when nothing is selected", () => {
++    const { container, rerender } = render(h(QuizSettingsPanel, { layer: null, onLayerUpdate: vi.fn() }));
++    expect(container.textContent).toBe("");
++    rerender(h(QuizSettingsPanel, { layer: { id: "x", name: "div" } as Layer, onLayerUpdate: vi.fn() }));
++    expect(container.textContent).toBe("");
++  });
++
++  it("offers only quiz-shaped collections and clears the chosen question on change", async () => {
++    const user = userEvent.setup();
++    const onLayerUpdate = vi.fn();
++    render(h(QuizSettingsPanel, { layer: quizLayer(), onLayerUpdate }));
++
++    await user.click(screen.getByRole("combobox"));
++    const options = screen.getAllByRole("option").map((o) => o.textContent);
++    expect(options).toEqual(["Onboarding quiz"]);
++
++    await user.click(screen.getByRole("option", { name: "Onboarding quiz" }));
++    expect(onLayerUpdate).toHaveBeenCalledWith(LAYER, {
++      settings: { other: 1, quiz: { collectionId: QUIZ, itemId: undefined } },
++    });
++  });
++
++  it("says so when there is no quiz collection at all", () => {
++    useCollectionsStore.setState({ collections: [collection(BLOG, "Blog posts")] });
++    render(h(QuizSettingsPanel, { layer: quizLayer(), onLayerUpdate: vi.fn() }));
++    expect(screen.getByText(/No quiz collections yet/)).toBeTruthy();
++  });
++
++  it("summarises the questions and the incomplete ones that are hidden", () => {
++    seed([item("a", 1, "First"), item("b", 2, "Second"), item("bad", 3, "Broken", false)]);
++    render(h(QuizSettingsPanel, { layer: quizLayer({ collectionId: QUIZ }), onLayerUpdate: vi.fn() }));
++    expect(screen.getByText("2 questions · 1 hidden (incomplete)")).toBeTruthy();
++  });
++
++  it("switching to Single question pre-selects the first complete question", async () => {
++    seed([item("bad", 1, "Broken", false), item("a", 2, "First"), item("b", 3, "Second")]);
++    const user = userEvent.setup();
++    const onLayerUpdate = vi.fn();
++    render(h(QuizSettingsPanel, { layer: quizLayer({ collectionId: QUIZ }), onLayerUpdate }));
++
++    await user.click(screen.getAllByRole("combobox")[1]!);
++    await user.click(screen.getByRole("option", { name: "Single question" }));
++    expect(onLayerUpdate).toHaveBeenCalledWith(LAYER, {
++      settings: { other: 1, quiz: { collectionId: QUIZ, mode: "single", itemId: "a" } },
++    });
++  });
++
++  it("lists every question in the picker, flagging incomplete ones", async () => {
++    seed([item("a", 1, "First"), item("bad", 2, "Broken", false)]);
++    const user = userEvent.setup();
++    render(h(QuizSettingsPanel, { layer: quizLayer({ collectionId: QUIZ, mode: "single", itemId: "a" }), onLayerUpdate: vi.fn() }));
++
++    await user.click(screen.getAllByRole("combobox")[2]!);
++    const listbox = screen.getByRole("listbox");
++    expect(within(listbox).getAllByRole("option").map((o) => o.textContent)).toEqual(["First", "Broken (incomplete)"]);
++  });
++
++  it("toggles auto-advance in steps mode only", async () => {
++    const user = userEvent.setup();
++    const onLayerUpdate = vi.fn();
++    const { rerender } = render(h(QuizSettingsPanel, { layer: quizLayer({ collectionId: QUIZ }), onLayerUpdate }));
++
++    await user.click(screen.getByRole("checkbox", { name: /Auto-advance/ }));
++    expect(onLayerUpdate).toHaveBeenCalledWith(LAYER, {
++      settings: { other: 1, quiz: { collectionId: QUIZ, autoAdvance: true } },
++    });
++
++    rerender(h(QuizSettingsPanel, { layer: quizLayer({ collectionId: QUIZ, mode: "single" }), onLayerUpdate }));
++    expect(screen.queryByRole("checkbox", { name: /Auto-advance/ })).toBeNull();
++  });
++});

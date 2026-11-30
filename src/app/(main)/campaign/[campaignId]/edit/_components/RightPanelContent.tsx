@@ -175,6 +175,7 @@ import MapSettings from "./editorRightPanel/MapSettings";
 import FormSettings from "./editorRightPanel/FormSettings";
 import FilterSettings from "./editorRightPanel/FilterSettings";
 import SliderSettings from "./editorRightPanel/SliderSettings";
+import QuizSettingsPanel from "./editorRightPanel/QuizSettings";
 import InputSettings from "./editorRightPanel/InputSettings";
 import { VARIABLE_TYPE_ICONS } from "./ComponentVariableLabel";
 import ConditionalVisibilitySettings from "./editorRightPanel/ConditionalVisibilitySettings";
@@ -3896,6 +3897,11 @@ const RightPanelContent = React.memo(function RightPanelContent({
                   onLayerUpdate={handleLayerUpdate}
                   allLayers={allLayers}
                   fieldGroups={fieldGroups}
+                />
+
+                <QuizSettingsPanel
+                  layer={selectedLayer}
+                  onLayerUpdate={handleLayerUpdate}
                 />
 
                 {/* <LightboxSettings

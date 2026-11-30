@@ -163,6 +163,7 @@ import { getComponentVariantLayers } from "@/lib/component-variant-utils";
 import { buildVideoEmbedUrl, isVideoProvider } from "@/lib/video-embed";
 import { sanitizeSvgForInline } from "@/lib/assets/svg-sanitizer";
 import { QuizRenderer } from "@/components/quiz/QuizRenderer";
+import { QuizLayerContent } from "@/components/editor/QuizLayerContent";
 
 /**
  * Build a map of layerId -> anchor value (attributes.id) for O(1) anchor resolution
@@ -3614,10 +3615,10 @@ const LayerItemImpl: React.FC<{
       );
     }
 
-    // Handle Quiz layers — questions are resolved upstream into `_quizQuestions`
+    // Handle Quiz layers. Questions arrive pre-resolved in `_quizQuestions`
+    // (public renderer); otherwise the editor resolves them from the CMS stores.
     if (layer.name === "quiz") {
-      const quizQuestions = layer._quizQuestions;
-      const hasQuestions = !!quizQuestions && quizQuestions.length > 0;
+      const preResolved = layer._quizQuestions;
       return (
         <div
           data-layer-id={layer.id}
@@ -3626,13 +3627,15 @@ const LayerItemImpl: React.FC<{
           style={mergedStyle}
           {...(isEditMode && !isEditing ? elementProps : {})}
         >
-          {hasQuestions ? (
-            <QuizRenderer questions={quizQuestions} preview={isEditMode} />
-          ) : isEditMode ? (
-            <div className="flex items-center justify-center rounded-lg border border-dashed p-6 text-xs text-muted-foreground">
-              Quiz questions will appear here
-            </div>
-          ) : null}
+          {preResolved && preResolved.length > 0 ? (
+            <QuizRenderer
+              questions={preResolved}
+              preview={isEditMode}
+              autoAdvance={layer.settings?.quiz?.autoAdvance}
+            />
+          ) : (
+            <QuizLayerContent layer={layer} preview={isEditMode} />
+          )}
         </div>
       );
     }

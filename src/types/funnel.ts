@@ -704,6 +704,7 @@ export interface QuizSettings {
   collectionId?: string; // Quiz-shaped collection to render
   mode?: "single" | "steps"; // one question vs. all questions as steps (default "steps")
   itemId?: string; // "single" mode: the question (collection item) to render
+  autoAdvance?: boolean; // steps mode: move on as soon as a single-choice option is picked
 }
 
 export type MapProvider = "mapbox" | "google";

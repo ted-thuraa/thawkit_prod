@@ -63,6 +63,35 @@ export function QuizMediaView({ media }: { media: QuizMedia | null }) {
   );
 }
 
+// ─── Flow context ────────────────────────────────────────────────────────────
+
+/**
+ * What an input may ask of the surrounding flow. Kept as context (rather than
+ * props) so the dispatch table stays a plain `question → input` mapping.
+ */
+export interface QuizFlow {
+  /** Move on as soon as a single-choice option is picked (not on the last question). */
+  autoAdvance: boolean;
+  lastQuestionId: string | null;
+}
+
+export const QuizFlowContext = React.createContext<QuizFlow>({
+  autoAdvance: false,
+  lastQuestionId: null,
+});
+
+/** Brief pause so the selection is visible before the step changes. */
+const AUTO_ADVANCE_DELAY_MS = 150;
+
+function advanceFrom(element: HTMLElement) {
+  const form = element.closest("form");
+  window.setTimeout(() => {
+    form
+      ?.querySelector<HTMLButtonElement>('[data-slot="questionnaire-next"]')
+      ?.click();
+  }, AUTO_ADVANCE_DELAY_MS);
+}
+
 // ─── Choice (single + multiple) ──────────────────────────────────────────────
 
 /**
@@ -74,8 +103,16 @@ function ChoiceInput({
 }: {
   question: QuestionOf<"single_choice" | "multiple_choice">;
 }) {
+  const flow = React.useContext(QuizFlowContext);
+  const advances =
+    flow.autoAdvance &&
+    question.type === "single_choice" &&
+    question.id !== flow.lastQuestionId;
+
   return (
-    <QuestionnaireChoices>
+    <QuestionnaireChoices
+      onChange={advances ? (e) => advanceFrom(e.currentTarget) : undefined}
+    >
       {question.options.map((option) => (
         <QuestionnaireChoice
           key={option.id}
@@ -92,7 +129,9 @@ function ChoiceInput({
             />
           ) : null}
           <span className="font-medium">
-            {option.icon ? <span aria-hidden="true">{option.icon} </span> : null}
+            {option.icon ? (
+              <span aria-hidden="true">{option.icon} </span>
+            ) : null}
             {option.title}
           </span>
           {option.description ? (
