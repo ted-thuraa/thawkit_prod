@@ -16,6 +16,7 @@ import {
   getLayoutTypeName,
 } from "@/lib/layer-utils";
 import { getBlockIcon, getBlockName } from "@/lib/templates/blocks";
+import { getQuizPartKind } from "@/lib/quiz/parts";
 import { Breakpoint, Layer } from "@/types/funnel";
 
 // Layout custom names that should use breakpoint-aware icons/names
@@ -38,6 +39,13 @@ export function getLayerIcon(
 
   // Component layers
   if (layer.componentId) return "component";
+
+  // Quiz style parts: icon by what the part is
+  const quizPartKind = getQuizPartKind(layer);
+  if (quizPartKind) {
+    if (quizPartKind === "box") return "box";
+    return getBlockIcon(quizPartKind === "input" ? "input" : quizPartKind, defaultIcon);
+  }
 
   // Collection layers (skip when optionsSource manages the binding, e.g. checkbox groups)
   if (getCollectionVariable(layer) && !layer.settings?.optionsSource) {

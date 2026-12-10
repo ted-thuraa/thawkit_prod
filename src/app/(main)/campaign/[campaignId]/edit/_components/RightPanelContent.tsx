@@ -176,6 +176,7 @@ import FormSettings from "./editorRightPanel/FormSettings";
 import FilterSettings from "./editorRightPanel/FilterSettings";
 import SliderSettings from "./editorRightPanel/SliderSettings";
 import QuizSettingsPanel from "./editorRightPanel/QuizSettings";
+import { getQuizPartKind, quizPartShowsControl } from "@/lib/quiz/parts";
 import InputSettings from "./editorRightPanel/InputSettings";
 import { VARIABLE_TYPE_ICONS } from "./ComponentVariableLabel";
 import ConditionalVisibilitySettings from "./editorRightPanel/ConditionalVisibilitySettings";
@@ -744,6 +745,10 @@ const RightPanelContent = React.memo(function RightPanelContent({
     layer: Layer | null,
   ): boolean => {
     if (!layer) return false;
+
+    // Quiz style parts offer only the controls that suit what they are.
+    const quizPartKind = getQuizPartKind(layer);
+    if (quizPartKind) return quizPartShowsControl(quizPartKind, controlName);
 
     switch (controlName) {
       case "layout":

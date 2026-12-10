@@ -5,6 +5,7 @@
 import { BlockTemplate, Layer } from "@/types/editor/editorTypes";
 import { getTemplateRef, getLayerFromTemplate } from "./blocks";
 import { DEFAULT_MAP_SETTINGS } from "@/lib/map-utils";
+import { createQuizPartTemplates } from "@/lib/quiz/parts";
 import {
   DEFAULT_SLIDER_SETTINGS,
   DEFAULT_LIGHTBOX_SETTINGS,
@@ -14,6 +15,7 @@ import {
 // `lib/slider-constants.ts` so consumers (incl. the public renderer) can
 // import them without dragging the full template tree into their bundle.
 // Re-exported here for backwards compatibility with builder-only callers.
+
 export {
   DEFAULT_SLIDER_SETTINGS,
   DEFAULT_LIGHTBOX_SETTINGS,
@@ -204,10 +206,12 @@ export const utilityTemplates: Record<string, BlockTemplate> = {
     template: {
       name: "quiz",
       customName: "Quiz",
-      classes: ["w-full", "max-w-xl"],
+      // The quiz layer's own element lays the parts out (the form steps aside).
+      classes: ["flex", "flex-col", "w-[100%]", "max-w-[576px]", "gap-[24px]"],
       settings: {
         quiz: { mode: "steps" },
       },
+      children: createQuizPartTemplates(),
     },
   },
 

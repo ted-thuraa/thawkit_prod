@@ -199,6 +199,10 @@ export function canMoveLayer(
   const layer = findLayerById(layers, layerId);
   if (!layer) return false;
 
+  // Structure-locked layers (e.g. the quiz's style parts) never move, not even
+  // within their own parent.
+  if (layer.restrictions?.move === false) return false;
+
   if (newParentId !== null) {
     const newParent = findLayerById(layers, newParentId);
     if (newParent && !canAddChild(newParent, layer)) return false;

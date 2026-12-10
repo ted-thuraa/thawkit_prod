@@ -13,8 +13,17 @@
 import * as React from "react";
 
 import { QuizRenderer } from "@/components/quiz/QuizRenderer";
+import type { QuizEditorBridge } from "@/components/quiz/quiz-parts-context";
 import { useQuizLayerData } from "@/hooks/use-quiz-layer-data";
-import { describeQuizStatus, resolveQuizQuestions } from "@/lib/quiz";
+import {
+  describeQuizStatus,
+  extractQuizParts,
+  findQuestionForPart,
+  resolveQuizQuestions,
+  type QuizPartKey,
+} from "@/lib/quiz";
+import { useEditorStore } from "@/stores/editor/useEditorStore";
+import { useQuizPreviewStore } from "@/stores/editor/useQuizPreviewStore";
 import type { Layer } from "@/types/funnel";
 
 function Placeholder({ children }: { children: React.ReactNode }) {
@@ -25,13 +34,24 @@ function Placeholder({ children }: { children: React.ReactNode }) {
   );
 }
 
+const ANSWER_PARTS: ReadonlySet<QuizPartKey> = new Set([
+  "answer",
+  "answerIndicator",
+  "answerTitle",
+  "answerDescription",
+]);
+
 export function QuizLayerContent({
   layer,
   preview,
+  onLayerClick,
+  onLayerHover,
 }: {
   layer: Layer;
-  /** Canvas edit mode: render inert so clicks select the layer. */
+  /** Canvas edit mode: nothing is answered; parts are selectable instead. */
   preview: boolean;
+  onLayerClick?: (layerId: string, event?: React.MouseEvent) => void;
+  onLayerHover?: (layerId: string | null) => void;
 }) {
   const settings = layer.settings?.quiz;
   const { fields, items, isLoading, error, assets } = useQuizLayerData(
@@ -51,6 +71,59 @@ export function QuizLayerContent({
           })
         : null,
     [fields, items, settings?.mode, settings?.itemId, assets],
+  );
+
+  const parts = React.useMemo(() => extractQuizParts(layer), [layer]);
+
+  // ── Editor preview: which question, and which state, the canvas shows ──────
+  const selectedLayerId = useEditorStore((s) => s.selectedLayerId);
+  const activeUIState = useEditorStore((s) => s.activeUIState);
+  const previewId = useQuizPreviewStore((s) => s.byLayer[layer.id]);
+  const setPreview = useQuizPreviewStore((s) => s.setPreview);
+
+  const questions = resolved?.questions;
+  const activeQuestionId =
+    questions?.find((q) => q.id === previewId)?.id ??
+    questions?.[0]?.id ??
+    null;
+
+  const selectedPartKey = React.useMemo(() => {
+    if (!selectedLayerId) return null;
+    const entry = (
+      Object.entries(parts) as Array<[QuizPartKey, { layerId: string }]>
+    ).find(([, p]) => p.layerId === selectedLayerId);
+    return entry ? entry[0] : null;
+  }, [parts, selectedLayerId]);
+
+  // Selecting a part that isn't on the current question (the slider while a
+  // text question shows, Submit while on the first step…) jumps the preview to
+  // one where it is. Only on selection change, so a manual pick isn't fought.
+  const latest = React.useRef({ questions, activeQuestionId });
+  React.useEffect(() => {
+    latest.current = { questions, activeQuestionId };
+  });
+  React.useEffect(() => {
+    if (!preview || !selectedPartKey) return;
+    const { questions: qs, activeQuestionId: current } = latest.current;
+    if (!qs) return;
+    const target = findQuestionForPart(selectedPartKey, qs, current);
+    if (target && target !== current) setPreview(layer.id, target);
+  }, [preview, selectedPartKey, layer.id, setPreview]);
+
+  const editor = React.useMemo<QuizEditorBridge | null>(
+    () =>
+      preview && onLayerClick
+        ? {
+            onSelect: (id, e) => onLayerClick(id, e),
+            onHover: (id) => onLayerHover?.(id),
+            previewCurrent:
+              activeUIState === "current" &&
+              !!selectedPartKey &&
+              ANSWER_PARTS.has(selectedPartKey),
+            previewError: selectedPartKey === "error",
+          }
+        : null,
+    [preview, onLayerClick, onLayerHover, activeUIState, selectedPartKey],
   );
 
   if (!settings?.collectionId) {
@@ -78,6 +151,10 @@ export function QuizLayerContent({
         questions={resolved.questions}
         preview={preview}
         autoAdvance={settings.autoAdvance}
+        parts={parts}
+        labels={settings.labels}
+        editor={editor}
+        activeQuestionId={preview ? activeQuestionId : null}
       />
       {preview && resolved.invalid.length > 0 ? (
         <p className="mt-2 text-xs text-muted-foreground">

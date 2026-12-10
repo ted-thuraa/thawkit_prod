@@ -1490,7 +1490,7 @@ function layerLabelFallback(layer: Layer): string {
  * Layer types where a wrapping link can't work: iframes can't receive the
  * click, and `quiz` is interactive content (a link around it is invalid HTML).
  */
-export const LINK_UNSUPPORTED_LAYER_NAMES = new Set(["htmlEmbed", "map", "quiz"]);
+export const LINK_UNSUPPORTED_LAYER_NAMES = new Set(["htmlEmbed", "map", "quiz", "quizPart"]);
 
 /**
  * Check if a layer can have a link added
@@ -1685,6 +1685,7 @@ export function canHaveChildren(
     "htmlEmbed",
     "map",
     "quiz",
+    "quizPart",
   ];
 
   // Sections cannot contain other sections

@@ -164,6 +164,7 @@ import { buildVideoEmbedUrl, isVideoProvider } from "@/lib/video-embed";
 import { sanitizeSvgForInline } from "@/lib/assets/svg-sanitizer";
 import { QuizRenderer } from "@/components/quiz/QuizRenderer";
 import { QuizLayerContent } from "@/components/editor/QuizLayerContent";
+import { extractQuizParts } from "@/lib/quiz/parts";
 
 /**
  * Build a map of layerId -> anchor value (attributes.id) for O(1) anchor resolution
@@ -3632,9 +3633,16 @@ const LayerItemImpl: React.FC<{
               questions={preResolved}
               preview={isEditMode}
               autoAdvance={layer.settings?.quiz?.autoAdvance}
+              parts={extractQuizParts(layer)}
+              labels={layer.settings?.quiz?.labels}
             />
           ) : (
-            <QuizLayerContent layer={layer} preview={isEditMode} />
+            <QuizLayerContent
+              layer={layer}
+              preview={isEditMode}
+              onLayerClick={onLayerClick}
+              onLayerHover={onLayerHover}
+            />
           )}
         </div>
       );

@@ -705,6 +705,19 @@ export interface QuizSettings {
   mode?: "single" | "steps"; // one question vs. all questions as steps (default "steps")
   itemId?: string; // "single" mode: the question (collection item) to render
   autoAdvance?: boolean; // steps mode: move on as soon as a single-choice option is picked
+  labels?: QuizLabels; // UI strings (not CMS content); defaults apply for any left unset
+}
+
+/**
+ * The quiz's own UI strings. These are not question content, so they live on
+ * the layer rather than in the CMS. `progress` may use `{current}` / `{total}`.
+ */
+export interface QuizLabels {
+  progress?: string;
+  previous?: string;
+  skip?: string;
+  next?: string;
+  submit?: string;
 }
 
 export type MapProvider = "mapbox" | "google";
@@ -906,6 +919,7 @@ export interface Layer {
     delete?: boolean;
     ancestor?: string; // The ancestor `layer.name` this layer must be a child of
     editText?: boolean;
+    move?: boolean; // `false`: cannot be reordered or re-parented (structure is fixed)
   };
 
   classes?: string | string[]; // Tailwind classes

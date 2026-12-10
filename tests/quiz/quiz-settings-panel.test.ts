@@ -16,6 +16,8 @@ vi.mock("@/lib/editor/editor-asset-write-api", () => ({ assetsWriteApi: {}, asse
 
 import QuizSettingsPanel from "@/app/(main)/campaign/[campaignId]/edit/_components/editorRightPanel/QuizSettings";
 import { QUIZ_FETCH_LIMIT } from "@/hooks/use-quiz-layer-data";
+import { createQuizPartLayers, getMissingQuizPartKeys } from "@/lib/quiz";
+import { useQuizPreviewStore } from "@/stores/editor/useQuizPreviewStore";
 import { useCollectionLayerStore } from "@/stores/editor/useCollectionLayerStore";
 import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
 import type { Collection, CollectionItemWithValues, Layer } from "@/types/funnel";
@@ -73,7 +75,10 @@ function seed(items: CollectionItemWithValues[] = []) {
 const quizLayer = (quiz?: Record<string, unknown>): Layer =>
   ({ id: LAYER, name: "quiz", settings: { other: 1, quiz } }) as unknown as Layer;
 
-beforeEach(() => seed());
+beforeEach(() => {
+  useQuizPreviewStore.setState({ byLayer: {} });
+  seed();
+});
 afterEach(cleanup);
 
 describe("QuizSettingsPanel", () => {
@@ -146,5 +151,95 @@ describe("QuizSettingsPanel", () => {
 
     rerender(h(QuizSettingsPanel, { layer: quizLayer({ collectionId: QUIZ, mode: "single" }), onLayerUpdate }));
     expect(screen.queryByRole("checkbox", { name: /Auto-advance/ })).toBeNull();
+  });
+});
+
+describe("QuizSettingsPanel: labels, preview and style layers", () => {
+  it("commits a label on blur, as one settings update", async () => {
+    const user = userEvent.setup();
+    const onLayerUpdate = vi.fn();
+    render(h(QuizSettingsPanel, { layer: quizLayer({ collectionId: QUIZ }), onLayerUpdate }));
+
+    const next = screen.getByLabelText("Next");
+    expect((next as HTMLInputElement).placeholder).toBe("Next");
+    await user.type(next, "Continue");
+    expect(onLayerUpdate).not.toHaveBeenCalled(); // not per keystroke
+    await user.tab();
+    expect(onLayerUpdate).toHaveBeenCalledTimes(1);
+    expect(onLayerUpdate).toHaveBeenCalledWith(LAYER, {
+      settings: { other: 1, quiz: { collectionId: QUIZ, labels: { next: "Continue" } } },
+    });
+  });
+
+  it("clearing a label restores the default and drops the empty labels object", async () => {
+    const user = userEvent.setup();
+    const onLayerUpdate = vi.fn();
+    render(
+      h(QuizSettingsPanel, {
+        layer: quizLayer({ collectionId: QUIZ, labels: { next: "Continue" } }),
+        onLayerUpdate,
+      }),
+    );
+    const next = screen.getByLabelText("Next") as HTMLInputElement;
+    expect(next.value).toBe("Continue");
+    await user.clear(next);
+    await user.tab();
+    expect(onLayerUpdate).toHaveBeenCalledWith(LAYER, {
+      settings: { other: 1, quiz: { collectionId: QUIZ, labels: undefined } },
+    });
+  });
+
+  it("keeps the other labels when one changes", async () => {
+    const user = userEvent.setup();
+    const onLayerUpdate = vi.fn();
+    render(
+      h(QuizSettingsPanel, {
+        layer: quizLayer({ collectionId: QUIZ, labels: { next: "Continue" } }),
+        onLayerUpdate,
+      }),
+    );
+    await user.type(screen.getByLabelText("Submit"), "Finish");
+    await user.tab();
+    expect(onLayerUpdate).toHaveBeenCalledWith(LAYER, {
+      settings: { other: 1, quiz: { collectionId: QUIZ, labels: { next: "Continue", submit: "Finish" } } },
+    });
+  });
+
+  it("offers to add style layers to a quiz created before they existed", async () => {
+    const user = userEvent.setup();
+    const onLayerUpdate = vi.fn();
+    const legacy = quizLayer({ collectionId: QUIZ });
+    render(h(QuizSettingsPanel, { layer: legacy, onLayerUpdate }));
+
+    await user.click(screen.getByRole("button", { name: "Add style layers" }));
+    expect(onLayerUpdate).toHaveBeenCalledTimes(1);
+    const [id, updates] = onLayerUpdate.mock.calls[0]!;
+    expect(id).toBe(LAYER);
+    expect(getMissingQuizPartKeys({ ...legacy, children: updates.children })).toEqual([]);
+  });
+
+  it("does not offer it when every style layer is already there", () => {
+    let n = 0;
+    const complete = { ...quizLayer({ collectionId: QUIZ }), children: createQuizPartLayers(() => `p-${n++}`) } as Layer;
+    render(h(QuizSettingsPanel, { layer: complete, onLayerUpdate: vi.fn() }));
+    expect(screen.queryByRole("button", { name: "Add style layers" })).toBeNull();
+  });
+
+  it("previews any question from the picker (not saved to the page)", async () => {
+    seed([item("a", 1, "First"), item("b", 2, "Second")]);
+    const user = userEvent.setup();
+    const onLayerUpdate = vi.fn();
+    render(h(QuizSettingsPanel, { layer: quizLayer({ collectionId: QUIZ }), onLayerUpdate }));
+
+    await user.click(screen.getAllByRole("combobox")[2]!);
+    await user.click(screen.getByRole("option", { name: "2. Second" }));
+    expect(useQuizPreviewStore.getState().byLayer[LAYER]).toBe("b");
+    expect(onLayerUpdate).not.toHaveBeenCalled();
+  });
+
+  it("hides the preview picker when there is only one question", () => {
+    seed([item("a", 1, "Only")]);
+    render(h(QuizSettingsPanel, { layer: quizLayer({ collectionId: QUIZ }), onLayerUpdate: vi.fn() }));
+    expect(screen.queryByText("Preview")).toBeNull();
   });
 });

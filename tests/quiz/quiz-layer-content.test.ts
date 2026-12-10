@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import "../file-manager/jsdom-polyfills";
 import { createElement as h } from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The stores transitively import server-action modules that boot auth/env;
@@ -17,6 +18,9 @@ vi.mock("@/lib/editor/editor-asset-write-api", () => ({ assetsWriteApi: {}, asse
 
 import { QuizLayerContent } from "@/components/editor/QuizLayerContent";
 import { QUIZ_FETCH_LIMIT } from "@/hooks/use-quiz-layer-data";
+import { createQuizPartLayers } from "@/lib/quiz";
+import { useEditorStore } from "@/stores/editor/useEditorStore";
+import { useQuizPreviewStore } from "@/stores/editor/useQuizPreviewStore";
 import { useCollectionLayerStore } from "@/stores/editor/useCollectionLayerStore";
 import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
 import type { CollectionItemWithValues, Layer } from "@/types/funnel";
@@ -74,6 +78,8 @@ function seed(items: CollectionItemWithValues[]) {
 }
 
 beforeEach(() => {
+  useEditorStore.setState({ selectedLayerId: null, activeUIState: "neutral" });
+  useQuizPreviewStore.setState({ byLayer: {} });
   useCollectionsStore.setState({ fields: {} });
   useCollectionLayerStore.setState({ layerData: {}, layerConfig: {}, loading: {}, error: {} });
 });
@@ -127,5 +133,98 @@ describe("QuizLayerContent", () => {
     useCollectionLayerStore.setState({ error: { [LAYER]: "boom" } });
     render(h(QuizLayerContent, { layer: layer({ collectionId: COLLECTION }), preview: true }));
     expect(screen.getByText(/Couldn.t load the quiz questions/)).toBeTruthy();
+  });
+});
+
+// ─── Style parts ─────────────────────────────────────────────────────────────
+
+function textItem(id: string, order: number, title: string): CollectionItemWithValues {
+  return { ...item(id, order, title), values: { [f.title!]: title, [f.questionType!]: "Text" } };
+}
+const flat = (layers: Layer[]): Layer[] => layers.flatMap((l) => [l, ...flat(l.children ?? [])]);
+
+let n = 0;
+function partsLayer(quiz: Record<string, unknown>, customise?: (byKey: (k: string) => Layer) => void): Layer {
+  const children = createQuizPartLayers(() => `part-${n++}`);
+  const byKey = (k: string) => flat(children).find((l) => l.key === `quiz.${k}`)!;
+  customise?.(byKey);
+  return { ...layer(quiz as never), children } as Layer;
+}
+
+describe("QuizLayerContent: style parts", () => {
+  it("styles the questions from the layer's part layers", () => {
+    seed([item("a", 1, "First question")]);
+    let titleId = "";
+    const l = partsLayer({ collectionId: COLLECTION }, (byKey) => {
+      byKey("title").classes = ["text-5xl", "from-the-layer"];
+      titleId = byKey("title").id;
+    });
+    const { container } = render(h(QuizLayerContent, { layer: l, preview: false }));
+    const title = container.querySelector(`[data-layer-id="${titleId}"]`);
+    expect(title?.className).toContain("from-the-layer");
+    expect(title?.textContent).toBe("First question");
+  });
+
+  it("uses the layer's own button and progress text", () => {
+    seed([item("a", 1, "First question"), item("b", 2, "Second question")]);
+    const l = partsLayer({ collectionId: COLLECTION, labels: { next: "Continue", progress: "{current} of {total}" } });
+    render(h(QuizLayerContent, { layer: l, preview: false }));
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy();
+  });
+
+  it("selects the part's layer when it is clicked in the canvas", async () => {
+    seed([item("a", 1, "First question")]);
+    const onLayerClick = vi.fn();
+    let titleId = "";
+    const l = partsLayer({ collectionId: COLLECTION }, (byKey) => (titleId = byKey("title").id));
+    const { container } = render(h(QuizLayerContent, { layer: l, preview: true, onLayerClick }));
+    await userEvent.setup().click(container.querySelector(`[data-layer-id="${titleId}"]`)!);
+    expect(onLayerClick).toHaveBeenCalledWith(titleId, expect.anything());
+  });
+
+  it("is not selectable (and answers normally) outside the editor", async () => {
+    seed([item("a", 1, "First question")]);
+    const onLayerClick = vi.fn();
+    let titleId = "";
+    const l = partsLayer({ collectionId: COLLECTION }, (byKey) => (titleId = byKey("title").id));
+    const { container } = render(h(QuizLayerContent, { layer: l, preview: false, onLayerClick }));
+    await userEvent.setup().click(container.querySelector(`[data-layer-id="${titleId}"]`)!);
+    expect(onLayerClick).not.toHaveBeenCalled();
+  });
+
+  it("jumps the preview to a question where the selected part is visible", () => {
+    seed([item("a", 1, "Choice question"), textItem("b", 2, "Text question")]);
+    let inputId = "";
+    const l = partsLayer({ collectionId: COLLECTION }, (byKey) => (inputId = byKey("input").id));
+    render(h(QuizLayerContent, { layer: l, preview: true, onLayerClick: vi.fn() }));
+    expect(screen.getByText("Question 1 of 2")).toBeTruthy();
+
+    act(() => useEditorStore.setState({ selectedLayerId: inputId }));
+    expect(screen.getByText("Question 2 of 2")).toBeTruthy();
+    expect(useQuizPreviewStore.getState().byLayer[LAYER]).toBe("b");
+  });
+
+  it("does not fight a manual preview choice while the same part stays selected", () => {
+    seed([item("a", 1, "Choice question"), textItem("b", 2, "Text question")]);
+    let titleId = "";
+    const l = partsLayer({ collectionId: COLLECTION }, (byKey) => (titleId = byKey("title").id));
+    render(h(QuizLayerContent, { layer: l, preview: true, onLayerClick: vi.fn() }));
+    act(() => useEditorStore.setState({ selectedLayerId: titleId })); // title is on every question
+    act(() => useQuizPreviewStore.getState().setPreview(LAYER, "b"));
+    expect(screen.getByText("Question 2 of 2")).toBeTruthy();
+  });
+
+  it("previews the Current state on answers when an answer part is selected with that state", () => {
+    seed([item("a", 1, "First question")]);
+    let answerId = "";
+    const l = partsLayer({ collectionId: COLLECTION }, (byKey) => (answerId = byKey("answer").id));
+    const { container } = render(h(QuizLayerContent, { layer: l, preview: true, onLayerClick: vi.fn() }));
+    const cards = () => [...container.querySelectorAll(`[data-layer-id="${answerId}"]`)];
+    expect(cards().some((c) => c.hasAttribute("aria-current"))).toBe(false);
+
+    act(() => useEditorStore.setState({ selectedLayerId: answerId, activeUIState: "current" }));
+    expect(cards().length).toBeGreaterThan(0);
+    expect(cards().every((c) => c.getAttribute("aria-current") === "true")).toBe(true);
   });
 });

@@ -2,15 +2,15 @@
 "use client";
 
 import * as React from "react";
+import { Questionnaire } from "@shadcn/react/questionnaire";
+import { CheckIcon } from "lucide-react";
 
-import {
-  QuestionnaireChoice,
-  QuestionnaireChoiceDescription,
-  QuestionnaireChoices,
-  QuestionnaireInput,
-  QuestionnaireRange,
-} from "@/components/ui/questionnaire";
 import type { QuizMedia, QuizQuestion } from "@/lib/quiz";
+import {
+  ChoiceCheckedContext,
+  QuizPartsContext,
+  usePartProps,
+} from "./quiz-parts-context";
 
 /** The question variant for a given `type`. */
 type QuestionOf<T extends QuizQuestion["type"]> = Extract<
@@ -33,7 +33,7 @@ export function QuizMediaView({ media }: { media: QuizMedia | null }) {
         src={media.url}
         alt={media.alt ?? ""}
         loading="lazy"
-        className="max-h-80 w-full rounded-xl object-cover"
+        className="max-h-80 w-full object-cover"
       />
     );
   }
@@ -46,7 +46,7 @@ export function QuizMediaView({ media }: { media: QuizMedia | null }) {
         controls
         playsInline
         preload="metadata"
-        className="w-full rounded-xl"
+        className="w-full"
       />
     );
   }
@@ -58,7 +58,7 @@ export function QuizMediaView({ media }: { media: QuizMedia | null }) {
       loading="lazy"
       allowFullScreen
       referrerPolicy="strict-origin-when-cross-origin"
-      className="aspect-video w-full rounded-xl border-0"
+      className="aspect-video w-full border-0"
     />
   );
 }
@@ -86,16 +86,61 @@ const AUTO_ADVANCE_DELAY_MS = 150;
 function advanceFrom(element: HTMLElement) {
   const form = element.closest("form");
   window.setTimeout(() => {
-    form
-      ?.querySelector<HTMLButtonElement>('[data-slot="questionnaire-next"]')
-      ?.click();
+    form?.querySelector<HTMLButtonElement>('[data-slot="quiz-next"]')?.click();
   }, AUTO_ADVANCE_DELAY_MS);
 }
 
 // ─── Choice (single + multiple) ──────────────────────────────────────────────
 
 /**
- * Radio vs. checkbox behaviour comes from `<QuestionnaireItem multiple>` in the
+ * The answer card. The primitive renders a <label>; its own state tells us
+ * whether it is checked, which we expose as `aria-current` so the "Current"
+ * UI state styles the card and every part inside it.
+ */
+function AnswerShell({
+  props,
+  checked,
+}: {
+  props: Record<string, unknown>;
+  checked: boolean;
+}) {
+  const { editor } = React.useContext(QuizPartsContext);
+  const current = checked || !!editor?.previewCurrent;
+  return (
+    <ChoiceCheckedContext.Provider value={current}>
+      <label
+        {...(props as React.LabelHTMLAttributes<HTMLLabelElement>)}
+        aria-current={current ? "true" : undefined}
+      />
+    </ChoiceCheckedContext.Provider>
+  );
+}
+
+function AnswerIndicator() {
+  const part = usePartProps();
+  const current = React.useContext(ChoiceCheckedContext);
+  return (
+    <span aria-hidden="true" {...part("answerIndicator", { current })}>
+      <span className="hidden size-2 rounded-full bg-current group-data-checked/quiz-choice:block group-aria-[current]/quiz-choice:block group-data-[type=checkbox]/quiz-choice:hidden" />
+      <CheckIcon className="hidden size-3.5 group-data-[type=radio]/quiz-choice:hidden group-data-checked/quiz-choice:block group-aria-[current]/quiz-choice:block" />
+    </span>
+  );
+}
+
+function AnswerText({
+  partKey,
+  children,
+}: {
+  partKey: "answerTitle" | "answerDescription";
+  children: React.ReactNode;
+}) {
+  const part = usePartProps();
+  const current = React.useContext(ChoiceCheckedContext);
+  return <span {...part(partKey, { current })}>{children}</span>;
+}
+
+/**
+ * Radio vs. checkbox behaviour comes from `<Questionnaire.Item multiple>` in the
  * parent, so one component serves both question types.
  */
 function ChoiceInput({
@@ -103,45 +148,68 @@ function ChoiceInput({
 }: {
   question: QuestionOf<"single_choice" | "multiple_choice">;
 }) {
+  const part = usePartProps();
   const flow = React.useContext(QuizFlowContext);
+  const { editor } = React.useContext(QuizPartsContext);
   const advances =
     flow.autoAdvance &&
     question.type === "single_choice" &&
     question.id !== flow.lastQuestionId;
 
   return (
-    <QuestionnaireChoices
+    <Questionnaire.Choices
+      data-slot="quiz-answers"
+      {...part("answers")}
       onChange={advances ? (e) => advanceFrom(e.currentTarget) : undefined}
     >
       {question.options.map((option) => (
-        <QuestionnaireChoice
+        <Questionnaire.Choice
           key={option.id}
           value={option.id}
-          className="text-sm"
+          data-slot="quiz-answer"
+          {...part("answer", {
+            structural:
+              "group/quiz-choice relative min-w-0 cursor-pointer select-none has-[>input:focus-visible]:outline-2 has-[>input:focus-visible]:outline-offset-2 has-[>input:focus-visible]:outline-[#171717] data-disabled:pointer-events-none data-disabled:opacity-50",
+          })}
+          render={(props, state) => (
+            <AnswerShell props={props} checked={!!state.checked} />
+          )}
         >
-          {option.image?.url ? (
-            // eslint-disable-next-line @next/next/no-img-element -- CMS asset URL
-            <img
-              src={option.image.url}
-              alt=""
-              loading="lazy"
-              className="mb-1 max-h-32 w-full rounded-lg object-cover"
-            />
-          ) : null}
-          <span className="font-medium">
-            {option.icon ? (
-              <span aria-hidden="true">{option.icon} </span>
+          <Questionnaire.ChoiceInput
+            className={
+              // In the editor the whole card must be clickable as a layer, so
+              // the invisible overlay input steps aside.
+              editor
+                ? "pointer-events-none absolute inset-0 size-full opacity-0"
+                : "absolute inset-0 z-10 size-full cursor-pointer opacity-0"
+            }
+          />
+          <AnswerIndicator />
+          <Questionnaire.ChoiceLabel className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
+            {option.image?.url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- CMS asset URL
+              <img
+                src={option.image.url}
+                alt=""
+                loading="lazy"
+                className="mb-1 max-h-32 w-full rounded-lg object-cover"
+              />
             ) : null}
-            {option.title}
-          </span>
-          {option.description ? (
-            <QuestionnaireChoiceDescription>
-              {option.description}
-            </QuestionnaireChoiceDescription>
-          ) : null}
-        </QuestionnaireChoice>
+            <AnswerText partKey="answerTitle">
+              {option.icon ? (
+                <span aria-hidden="true">{option.icon} </span>
+              ) : null}
+              {option.title}
+            </AnswerText>
+            {option.description ? (
+              <AnswerText partKey="answerDescription">
+                {option.description}
+              </AnswerText>
+            ) : null}
+          </Questionnaire.ChoiceLabel>
+        </Questionnaire.Choice>
       ))}
-    </QuestionnaireChoices>
+    </Questionnaire.Choices>
   );
 }
 
@@ -160,32 +228,39 @@ function keepPlainEnterLocal(event: React.KeyboardEvent) {
 }
 
 function TextInput({ question }: InputProps<"text">) {
+  const part = usePartProps();
   const multiline = question.inputType === "multi_line";
   const [length, setLength] = React.useState(0);
 
   if (!multiline) {
     return (
-      <QuestionnaireInput
+      <Questionnaire.Input
+        data-slot="quiz-input"
         type="text"
         maxLength={question.characterLimit}
         autoComplete="off"
+        {...part("input", { structural: "min-w-0" })}
       />
     );
   }
 
   return (
     <div className="grid gap-1">
-      <QuestionnaireInput
+      <Questionnaire.Input
+        data-slot="quiz-input"
         maxLength={question.characterLimit}
         onChange={(e) => setLength(e.target.value.length)}
         onKeyDown={keepPlainEnterLocal}
-        // The wrapper's fixed single-line height is overridden through `cn`.
-        className="h-auto min-h-28 resize-y py-2 sm:min-h-28"
         render={<textarea rows={4} />}
+        // A textarea keeps its own height whatever the single-line input uses.
+        {...part("input", {
+          structural: "min-w-0",
+          after: "h-auto min-h-28 resize-y py-2",
+        })}
       />
       <span
         aria-hidden="true"
-        className="text-end text-[0.6875rem] text-muted-foreground tabular-nums"
+        className="text-end text-[11px] text-[#737373] tabular-nums"
       >
         {length} / {question.characterLimit}
       </span>
@@ -196,13 +271,16 @@ function TextInput({ question }: InputProps<"text">) {
 // ─── Numeric ─────────────────────────────────────────────────────────────────
 
 function NumericInput({ question }: InputProps<"numeric">) {
+  const part = usePartProps();
   return (
-    <QuestionnaireInput
+    <Questionnaire.Input
+      data-slot="quiz-input"
       type="number"
       inputMode={question.allowDecimals ? "decimal" : "numeric"}
       min={question.min ?? undefined}
       max={question.max ?? undefined}
       step={question.allowDecimals ? "any" : 1}
+      {...part("input", { structural: "min-w-0" })}
     />
   );
 }
@@ -222,8 +300,9 @@ function formatScaleValue(
 }
 
 function SlidingScaleInput({ question }: InputProps<"sliding_scale">) {
+  const part = usePartProps();
   // `null` until the respondent moves the slider: the start position is shown
-  // but is not an answer (see QuestionnaireRange).
+  // but is not an answer.
   const [value, setValue] = React.useState<number | null>(null);
   const { labels } = question;
   const hasLabels = labels.left || labels.center || labels.right;
@@ -233,34 +312,42 @@ function SlidingScaleInput({ question }: InputProps<"sliding_scale">) {
     Number.isInteger(question.start);
 
   return (
-    <div className="grid gap-2">
+    <>
       {question.tooltip.show ? (
         <output
           aria-live="polite"
-          data-answered={value !== null ? "" : undefined}
-          className="justify-self-center rounded-md bg-muted px-2 py-0.5 text-sm font-medium tabular-nums text-muted-foreground data-answered:bg-primary/10 data-answered:text-foreground"
+          {...part("sliderValue", { current: value !== null })}
         >
           {formatScaleValue(value ?? question.start, question)}
         </output>
       ) : null}
-      <QuestionnaireRange
-        min={question.min}
-        max={question.max}
-        start={question.start}
-        step={whole ? 1 : "any"}
+      {/*
+        The primitive has no range input, so one is swapped in. `start` is the
+        DOM default rather than the primitive's `defaultValue`, so the thumb sits
+        at `start` without counting as an answer until it is moved.
+      */}
+      <Questionnaire.Input
+        data-slot="quiz-slider"
         onChange={(e) => setValue(Number(e.target.value))}
+        render={
+          <input
+            type="range"
+            min={question.min}
+            max={question.max}
+            step={whole ? 1 : "any"}
+            defaultValue={question.start}
+          />
+        }
+        {...part("slider")}
       />
       {hasLabels ? (
-        <div
-          aria-hidden="true"
-          className="grid grid-cols-3 gap-2 text-xs text-muted-foreground"
-        >
+        <div aria-hidden="true" {...part("sliderLabels")}>
           <span className="text-start">{labels.left}</span>
           <span className="text-center">{labels.center}</span>
           <span className="text-end">{labels.right}</span>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
 
