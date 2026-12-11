@@ -848,6 +848,25 @@ export type FieldSourceType = "page" | "collection" | "global";
 /** Sentinel collection id assigned to global-variable pseudo-fields. */
 export const GLOBALS_COLLECTION_ID = "__globals__";
 
+const NO_GLOBALS: readonly GlobalVariable[] = Object.freeze([]);
+
+/**
+ * The globals a binding picker may offer.
+ *
+ * Components are organization-wide and are reused across funnels, while a
+ * global variable belongs to exactly one funnel, so a component that bound a
+ * global would render an empty value in every other funnel. While a component
+ * is being edited NO globals are offered (same rule as page-collection fields:
+ * "components are page-agnostic"); on a page they all are. The returned empty
+ * list is a shared constant so memo dependencies stay stable.
+ */
+export function bindableGlobals(
+  globals: readonly GlobalVariable[],
+  editingComponentId: string | null | undefined,
+): readonly GlobalVariable[] {
+  return editingComponentId ? NO_GLOBALS : globals;
+}
+
 /**
  * Shape a global variable as a pseudo `CollectionField` so it can flow through
  * the existing field-group / selector / resolution machinery. The field id is
@@ -882,7 +901,7 @@ export function globalToPseudoField(global: GlobalVariable): CollectionField {
  * published SSR, and build-time injection so the keying stays consistent.
  */
 export function buildGlobalsValueMap(
-  globals: GlobalVariable[],
+  globals: readonly GlobalVariable[],
 ): Record<string, string> {
   return Object.fromEntries(globals.map((g) => [g.id, g.value ?? ""]));
 }
@@ -900,7 +919,7 @@ export interface GlobalFieldMeta {
  * a global's type/name change is reflected everywhere without re-saving layers.
  */
 export function buildGlobalsMetaMap(
-  globals: GlobalVariable[],
+  globals: readonly GlobalVariable[],
 ): Record<string, GlobalFieldMeta> {
   return Object.fromEntries(
     globals.map((g) => [g.id, { type: g.type, name: g.name }]),
@@ -964,7 +983,7 @@ export interface BuildFieldGroupsConfig {
   /** Multi-asset collection context (when inside a multi-asset nested collection) */
   multiAssetContext?: { sourceFieldId: string; source: FieldSourceType } | null;
   /** Site-wide global variables (always available regardless of layer context) */
-  globals?: GlobalVariable[];
+  globals?: readonly GlobalVariable[];
 }
 
 /**
@@ -1541,7 +1560,7 @@ export function buildFieldGroupsForLayer(
   page: BuildFieldGroupsConfig["page"],
   fieldsByCollectionId: Record<string, CollectionField[]>,
   collections: { id: string; name: string }[],
-  globals?: GlobalVariable[],
+  globals?: readonly GlobalVariable[],
 ): FieldGroup[] | undefined {
   const parents = findAllParentCollectionLayers(layers, layerId);
   const parentCollection = parents[0] || null;

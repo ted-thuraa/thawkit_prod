@@ -62,7 +62,10 @@ import { useAssetsStore } from "@/stores/editor/useAssetsStore";
 import { useZoom } from "@/hooks/use-zoom";
 import { useCanvasPan } from "@/hooks/use-canvas-pan";
 import { toast } from "sonner";
-import { buildFieldGroupsForLayer } from "@/lib/collection-field-utils";
+import {
+  bindableGlobals,
+  buildFieldGroupsForLayer,
+} from "@/lib/collection-field-utils";
 import { useGlobalsStore } from "@/stores/editor/useGlobalsStore";
 import TextSelectionToolbar from "./TextSelectionToolbar";
 import { getRichTextValue } from "@/lib/tiptap-utils";
@@ -879,7 +882,8 @@ const EditorCenterCanvas = React.memo(function EditorCenterCanvas({
       page,
       collectionFieldsFromStore,
       textToolbarCollections,
-      textToolbarGlobals,
+      // Components are shared across funnels; globals are per funnel.
+      bindableGlobals(textToolbarGlobals, editingComponentId),
     );
   }, [
     textToolbarLayer,

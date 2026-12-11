@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 import {
   CMS_DEFAULT_PAGE_SIZE,
+  CMS_GLOBALS_SEGMENT,
+  buildCmsGlobalsUrl,
   buildCmsUrl,
   parseCmsUrlState,
 } from "@/lib/editor/cms-url";
@@ -29,6 +31,7 @@ describe("route classification for CMS deep links", () => {
 describe("parseCmsUrlState", () => {
   it("defaults when there is no query", () => {
     expect(parseCmsUrlState(COL, sp(""))).toEqual({
+      section: "collections",
       collectionId: COL,
       itemId: null,
       isCreatingItem: false,
@@ -125,6 +128,7 @@ describe("buildCmsUrl", () => {
     const collectionId = parseEditorRoute(path).resourceId;
     expect(collectionId).toBe(COL);
     expect(parseCmsUrlState(collectionId, sp(query))).toEqual({
+      section: "collections",
       collectionId: COL,
       itemId: ITEM,
       isCreatingItem: false,
@@ -132,5 +136,53 @@ describe("buildCmsUrl", () => {
       pageSize: 10,
       search: "a&b=c",
     });
+  });
+});
+
+describe("the Globals section (G6): /cms/globals", () => {
+  const GLOBALS_URL = `/campaign/${C}/edit/cms/globals`;
+
+  it("has a stable, human-readable URL", () => {
+    expect(CMS_GLOBALS_SEGMENT).toBe("globals");
+    expect(buildCmsGlobalsUrl(C)).toBe(GLOBALS_URL);
+    expect(buildCmsUrl(C, "globals")).toBe(GLOBALS_URL);
+  });
+
+  it("is classified as a CMS route whose resource is the reserved segment", () => {
+    expect(parseEditorRoute(GLOBALS_URL)).toEqual({ type: "cms", resourceId: "globals" });
+  });
+
+  it("parses to the globals section with no collection, item or paging state", () => {
+    expect(parseCmsUrlState("globals", sp(""))).toEqual({
+      section: "globals",
+      collectionId: null,
+      itemId: null,
+      isCreatingItem: false,
+      page: 1,
+      pageSize: CMS_DEFAULT_PAGE_SIZE,
+      search: "",
+    });
+  });
+
+  it("ignores collection query params on the reserved segment", () => {
+    const s = parseCmsUrlState("globals", sp(`page=4&limit=50&search=x&edit=${ITEM}&new`));
+    expect(s).toMatchObject({
+      section: "globals",
+      collectionId: null,
+      itemId: null,
+      isCreatingItem: false,
+      page: 1,
+      search: "",
+    });
+  });
+
+  it("round-trips through the route parser", () => {
+    const id = parseEditorRoute(buildCmsGlobalsUrl(C)).resourceId;
+    expect(parseCmsUrlState(id, sp("")).section).toBe("globals");
+  });
+
+  it("a collection id is never mistaken for the section", () => {
+    expect(parseCmsUrlState(COL, sp("")).section).toBe("collections");
+    expect(parseCmsUrlState(null, sp("")).section).toBe("collections");
   });
 });

@@ -109,6 +109,7 @@ import {
   getTiptapTextContent,
 } from "@/lib/text-format-utils";
 import {
+  bindableGlobals,
   buildFieldGroupsForLayer,
   getFieldIcon,
   hasBoundCollectionSource,
@@ -2244,7 +2245,9 @@ const RightPanelContent = React.memo(function RightPanelContent({
       page,
       fields,
       collections,
-      globals,
+      // Components are shared across funnels; globals are per funnel — none
+      // are offered while editing a component.
+      bindableGlobals(globals, editingComponentId),
     );
   }, [
     selectedLayerId,

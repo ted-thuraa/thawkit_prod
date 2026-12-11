@@ -134,7 +134,7 @@ function seedStore(opts: { A?: string[]; B?: string[]; lastA?: Record<string, un
     itemsTotalCount: { [COL_A]: A.length, [COL_B]: B.length },
     // what the editor bootstrap leaves behind: page 1 / default limit loaded
     lastItemsQuery: { [COL_A]: { page: 1, limit: 25, ...(opts.lastA ?? {}) }, [COL_B]: { page: 1, limit: 25 } },
-    selectedCollectionId: null, cmsSection: "collections", crossCollectionSlugs: {}, isLoading: false, error: null,
+    selectedCollectionId: null, crossCollectionSlugs: {}, isLoading: false, error: null,
   });
 }
 

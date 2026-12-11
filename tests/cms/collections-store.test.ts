@@ -2,7 +2,7 @@
  * useCollectionsStore persistence contract: every mutation goes through the
  * server-action facade, writes are server-confirmed (failures reject with the
  * server's message and leave state untouched), and the regressions found in the
- * Ycode port stay fixed (setCmsSection wiping data, stale responses
+ * Ycode port stay fixed (the CMS-section flag living in the store, stale responses
  * overwriting newer ones, leftover status/publish API).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -64,13 +64,13 @@ beforeEach(() => {
 });
 
 describe("regressions from the Ycode port", () => {
-  it("switching the CMS section keeps collections, fields and items", () => {
-    store().setCmsSection("globals");
-    store().setCmsSection("collections");
-    expect(store().collections).toHaveLength(2);
-    expect(store().fields[C1]).toHaveLength(1);
-    expect(store().items[C1]).toHaveLength(2);
-    expect(store().selectedCollectionId).toBe(C1);
+  it("no longer owns the CMS section: the URL does (/cms/globals), so a refresh keeps it", () => {
+    const s = store() as unknown as Record<string, unknown>;
+    expect(s.cmsSection).toBeUndefined();
+    expect(s.setCmsSection).toBeUndefined();
+    // …and a store reset can't flip the section, because the store has none.
+    store().reset();
+    expect((store() as unknown as Record<string, unknown>).cmsSection).toBeUndefined();
   });
 
   it("no longer exposes the per-item status / publish API", () => {

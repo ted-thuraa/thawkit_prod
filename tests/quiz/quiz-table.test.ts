@@ -67,7 +67,7 @@ function seed(items: CollectionItemWithValues[], cols: CollectionField[] = field
   useCollectionsStore.setState({
     collections: [collection], fields: { [C1]: cols }, items: { [C1]: items },
     itemsTotalCount: { [C1]: items.length }, lastItemsQuery: { [C1]: { page: 1, limit: 25 } },
-    selectedCollectionId: null, cmsSection: "collections", crossCollectionSlugs: {}, isLoading: false, error: null,
+    selectedCollectionId: null, crossCollectionSlugs: {}, isLoading: false, error: null,
   });
 }
 // The app root wraps everything in <TooltipProvider> (src/app/layout.tsx).

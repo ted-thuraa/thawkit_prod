@@ -24,6 +24,7 @@ import {
   type EditorStandaloneArea,
 } from "@/lib/editor/editor-areas";
 import {
+  buildCmsGlobalsUrl,
   buildCmsUrl,
   parseCmsUrlState,
   type CmsUrlState,
@@ -45,6 +46,7 @@ import {
  *   /campaign/{campaignId}/edit/cms | forms | settings   (editor AREAS — see
  *                                          lib/editor/editor-areas.ts)
  *   /campaign/{campaignId}/edit/cms/{collectionId}?page=&limit=&search=&edit=<itemId>|new
+ *   /campaign/{campaignId}/edit/cms/globals   (Global variables section)
  *                                          (CMS contract — lib/editor/cms-url.ts)
  *
  * Route classification lives in `parseEditorRoute` (pure, unit-tested); this
@@ -86,9 +88,10 @@ export interface CampaignEditorUrlState {
   layerId: string | null;
   variantId: string | null;
   /**
-   * CMS state (collection / item / pagination / search). Always present so
-   * consumers don't branch on route type; `collectionId` is null outside the
-   * CMS area or on the bare `/edit/cms` route.
+   * CMS state (section / collection / item / pagination / search). Always
+   * present so consumers don't branch on route type; `collectionId` is null
+   * outside the CMS area, on the bare `/edit/cms` route and in the globals
+   * section (`cms.section === "globals"`).
    */
   cms: CmsUrlState;
 }
@@ -352,6 +355,16 @@ export function useCampaignEditorUrl(campaignId: string) {
     [router, campaignId],
   );
 
+  /** Open the Global variables section (`/edit/cms/globals`). */
+  const navigateToGlobals = useCallback(
+    (options?: { replace?: boolean }) => {
+      const url = buildCmsGlobalsUrl(campaignId);
+      if (options?.replace) router.replace(url);
+      else router.push(url);
+    },
+    [router, campaignId],
+  );
+
   /** Open an existing item's edit sheet, keeping the table's page / search. */
   const navigateToCollectionItem = useCallback(
     (collectionId: string, itemId: string) => {
@@ -409,6 +422,7 @@ export function useCampaignEditorUrl(campaignId: string) {
     navigateToArea,
     navigateToCollections,
     navigateToCollection,
+    navigateToGlobals,
     navigateToCollectionItem,
     navigateToNewCollectionItem,
     replaceLayerIdInUrl,

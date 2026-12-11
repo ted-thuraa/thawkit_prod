@@ -188,19 +188,23 @@ const CollectionsSidebar = React.memo(function CollectionsSidebar({
   campaignId,
 }: CollectionsSidebarProps) {
   const {
-    cmsSection,
     collections,
     itemsTotalCount,
-    setCmsSection,
     updateCollection,
     reorderCollections,
     createCollection,
     createSampleCollection,
   } = useCollectionsStore();
-  const { urlState, navigateToCollection, navigateToCollections } =
-    useCampaignEditorUrl(campaignId);
+  const {
+    urlState,
+    navigateToCollection,
+    navigateToCollections,
+    navigateToGlobals,
+  } = useCampaignEditorUrl(campaignId);
 
-  // The URL is the single source of truth for the open collection.
+  // The URL is the single source of truth for the open section and collection
+  // (`/cms/globals` → Global variables; `/cms/<id>` → that collection).
+  const isGlobalsSection = urlState.cms.section === "globals";
   const activeCollectionId = urlState.cms.collectionId;
 
   const [hoveredCollectionId, setHoveredCollectionId] = useState<string | null>(
@@ -270,7 +274,6 @@ const CollectionsSidebar = React.memo(function CollectionsSidebar({
   };
 
   const handleCollectionSelect = (collectionId: string) => {
-    setCmsSection("collections");
     // Navigation only: the content editor derives the selected collection
     // from the URL and loads its data.
     navigateToCollection(collectionId);
@@ -300,7 +303,6 @@ const CollectionsSidebar = React.memo(function CollectionsSidebar({
         counter++;
       }
       const created = await createCollection({ name });
-      setCmsSection("collections");
       navigateToCollection(created.id);
       collectionRename.startRename(created.id, created.name);
     } catch (error) {
@@ -318,7 +320,6 @@ const CollectionsSidebar = React.memo(function CollectionsSidebar({
     setLoadingSampleCollectionId(sampleId);
     try {
       const created = await createSampleCollection(sampleId);
-      setCmsSection("collections");
       navigateToCollection(created.id);
     } catch (error) {
       toast.error("Failed to create sample collection", {
@@ -336,10 +337,11 @@ const CollectionsSidebar = React.memo(function CollectionsSidebar({
       <div className="py-4 shrink-0">
         <button
           type="button"
-          onClick={() => setCmsSection("globals")}
+          onClick={() => navigateToGlobals()}
+          aria-current={isGlobalsSection ? "page" : undefined}
           className={cn(
             "px-3 h-8 rounded-lg flex gap-2 items-center text-left w-full",
-            cmsSection === "globals"
+            isGlobalsSection
               ? "bg-primary text-primary-foreground"
               : "hover:bg-secondary/50 text-secondary-foreground/80 dark:text-muted-foreground",
           )}
@@ -403,10 +405,7 @@ const CollectionsSidebar = React.memo(function CollectionsSidebar({
                 <SortableCollectionItem
                   key={collection.id}
                   collection={collection}
-                  isSelected={
-                    cmsSection === "collections" &&
-                    activeCollectionId === collection.id
-                  }
+                  isSelected={activeCollectionId === collection.id}
                   isHovered={hoveredCollectionId === collection.id}
                   openDropdownId={collectionDropdownId}
                   isRenaming={collectionRename.renamingId === collection.id}

@@ -103,7 +103,6 @@ const CmsContentEditor = React.memo(function CmsContentEditor({
 }: CmsContentEditorProps) {
   const {
     collections,
-    cmsSection,
     fields,
     items,
     itemsTotalCount,
@@ -153,6 +152,8 @@ const CmsContentEditor = React.memo(function CmsContentEditor({
   // search all come from the URL (lib/editor/cms-url.ts). Local state only
   // holds what the URL can't: the text box while typing, selections, dialogs.
   const cms = urlState.cms;
+  // `/cms/globals` selects the Global variables section (no collection).
+  const isGlobalsSection = cms.section === "globals";
   const urlCollectionId = cms.collectionId;
   const currentPage = cms.page;
   const pageSize = cms.pageSize;
@@ -275,7 +276,10 @@ const CmsContentEditor = React.memo(function CmsContentEditor({
 
   // Bare /cms → open the first collection. /cms/<unknown> → say so, then fall
   // back to the first collection (or the bare route when there are none).
+  // The globals section is a destination of its own: it must never be
+  // "corrected" to a collection.
   useEffect(() => {
+    if (isGlobalsSection) return;
     if (selectedCollectionId) return;
     if (urlCollectionId) {
       toast.error("Collection not found", {
@@ -286,6 +290,7 @@ const CmsContentEditor = React.memo(function CmsContentEditor({
       navigateToCollection(collections[0].id, { replace: true });
     }
   }, [
+    isGlobalsSection,
     selectedCollectionId,
     urlCollectionId,
     collections,
@@ -1654,7 +1659,7 @@ const CmsContentEditor = React.memo(function CmsContentEditor({
   ]);
 
   // Global variables section takes over the right panel
-  if (cmsSection === "globals") {
+  if (isGlobalsSection) {
     return (
       <div className="flex-1 flex flex-col min-w-0">
         <GlobalsManager timezone={timezone} />

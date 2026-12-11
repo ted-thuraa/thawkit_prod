@@ -33,6 +33,7 @@ import {
 } from "@/lib/collection-utils";
 import { getInheritedValue } from "@/lib/tailwind-class-mapper";
 import cloneDeep from "lodash/cloneDeep";
+import { containsGlobalBinding } from "@/lib/global-binding-utils";
 import {
   layerHasLink,
   hasLinkInTree,
@@ -3337,12 +3338,25 @@ export function assignOrderClassToNewLayer(
 }
 
 /**
- * Creates a component via API and returns the result
+ * Creates a component via API and returns the result.
+ *
+ * Refuses (returns null, no request) when the layers bind a funnel global
+ * variable: components are shared across funnels, so such a binding would
+ * resolve differently — or not at all — depending on where the component is
+ * used. The UI blocks this earlier with a message; this is the backstop for
+ * any other caller. Shape-only detection here (no store access in this
+ * module); id-only bindings are caught by the UI guard.
  */
 export async function createComponentViaApi(
   componentName: string,
   layers: Layer[],
 ): Promise<Component | null> {
+  if (containsGlobalBinding(layers)) {
+    console.error(
+      "Refusing to create component: layers bind funnel global variables",
+    );
+    return null;
+  }
   try {
     const response = await fetch("/ycode/api/components", {
       method: "POST",

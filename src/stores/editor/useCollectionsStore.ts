@@ -40,7 +40,6 @@ interface CollectionsState {
   itemsTotalCount: Record<string, number>; // keyed by collection_id (UUID) - total count for pagination
   lastItemsQuery: Record<string, ItemsQueryParams>; // keyed by collection_id — last loadItems params
   selectedCollectionId: string | null; // UUID
-  cmsSection: "collections" | "globals";
   /**
    * Slugs of items referenced by link fields but not present in the currently
    * loaded `items` (e.g. cross-collection refs or items on a different page).
@@ -65,7 +64,6 @@ interface CollectionsActions {
   hydrateFromBootstrap: (data: CollectionsBootstrapData) => void;
   /** The bootstrap's collections section failed — surface it, show nothing stale. */
   setLoadError: (message: string) => void;
-  setCmsSection: (val: "collections" | "globals") => void;
   /** Back to the empty state (campaign switch). */
   reset: () => void;
   createCollection: (data: CreateCollectionData) => Promise<Collection>;
@@ -180,7 +178,6 @@ const emptyState: CollectionsState = {
   lastItemsQuery: {},
   selectedCollectionId: null,
   crossCollectionSlugs: {},
-  cmsSection: "collections",
   isLoading: false,
   error: null,
 };
@@ -203,10 +200,6 @@ export const useCollectionsStore = create<CollectionsStore>((set, get) => ({
 
   setLoadError: (message) => {
     set({ ...emptyState, error: message });
-  },
-  setCmsSection: (val) => {
-    // Only the section flag changes — collections, fields and items stay.
-    set({ cmsSection: val });
   },
 
   reset: () => {

@@ -8,19 +8,32 @@
  *   …/cms/{collectionId}?page=2&limit=50&search=foo         → pagination / search
  *   …/cms/{collectionId}?edit={itemId}                      → edit an existing item
  *   …/cms/{collectionId}?new                                → create a new item
+ *   /campaign/{campaignId}/edit/cms/globals                 → Global variables
  *
- * The URL is the single source of truth for WHICH collection / item is open;
- * the collections store only holds the loaded data. Mirrors Ycode's
+ * The URL is the single source of truth for WHICH section (collections or
+ * global variables) and WHICH collection / item is open; the collections store
+ * only holds the loaded data. `globals` is a reserved path segment: collection
+ * ids are UUIDs, so it can never name a collection. Because it occupies the
+ * collection slot it reuses the existing `cms/[collectionId]` route — no extra
+ * route file, and a refresh or a shared link lands on the same section. Mirrors Ycode's
  * `/ycode/collections/[id]?page&limit&search&edit|new` contract.
  */
 
 import { buildAreaUrl } from "./editor-areas";
+
+/** Reserved `cms/<segment>` that selects the Global variables section. */
+export const CMS_GLOBALS_SEGMENT = "globals";
+
+export type CmsSection = "collections" | "globals";
 
 export const CMS_DEFAULT_PAGE_SIZE = 25;
 export const CMS_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 export const CMS_MAX_SEARCH_LENGTH = 200;
 
 export interface CmsUrlState {
+  /** Which CMS section the URL selects. */
+  section: CmsSection;
+  /** Always null in the globals section. */
   collectionId: string | null;
   /** Existing item being edited (`?edit=<id>`), never "new". */
   itemId: string | null;
@@ -47,12 +60,28 @@ export function parseCmsUrlState(
   searchParams: SearchParamsLike | null | undefined,
 ): CmsUrlState {
   const sp = searchParams ?? null;
+
+  if (collectionId === CMS_GLOBALS_SEGMENT) {
+    // The globals section has no collection, item, pagination or search; any
+    // such query params are ignored rather than carried into a later URL.
+    return {
+      section: "globals",
+      collectionId: null,
+      itemId: null,
+      isCreatingItem: false,
+      page: 1,
+      pageSize: CMS_DEFAULT_PAGE_SIZE,
+      search: "",
+    };
+  }
+
   const rawEdit = sp?.get("edit")?.trim() || null;
   // `?edit=new` is accepted as an alias of `?new` (Ycode emitted both).
   const isCreatingItem = !!sp && (sp.has("new") || rawEdit === "new");
   const limit = parsePositiveInt(sp?.get("limit") ?? null);
 
   return {
+    section: "collections",
     collectionId: collectionId || null,
     itemId: !isCreatingItem && rawEdit && collectionId ? rawEdit : null,
     isCreatingItem: !!collectionId && isCreatingItem,
@@ -79,6 +108,8 @@ export function buildCmsUrl(
 ): string {
   const base = buildAreaUrl(campaignId, "cms");
   if (!collectionId) return base;
+  // A request for the reserved segment is the globals section, not a collection.
+  if (collectionId === CMS_GLOBALS_SEGMENT) return buildCmsGlobalsUrl(campaignId);
 
   const params = new URLSearchParams();
   if (options.page && options.page > 1) params.set("page", String(options.page));
@@ -97,4 +128,9 @@ export function buildCmsUrl(
   }
 
   return `${base}/${encodeURIComponent(collectionId)}${query ? `?${query}` : ""}`;
+}
+
+/** Canonical URL of the Global variables section. */
+export function buildCmsGlobalsUrl(campaignId: string): string {
+  return `${buildAreaUrl(campaignId, "cms")}/${CMS_GLOBALS_SEGMENT}`;
 }

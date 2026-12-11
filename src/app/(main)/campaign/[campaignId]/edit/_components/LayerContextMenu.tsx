@@ -52,6 +52,12 @@ import { getStyleIds } from "@/lib/layer-style-resolve";
 import { getLayerIcon, getLayerName } from "@/lib/layer-display-utils";
 import { cloneDeep } from "lodash";
 import { toast } from "sonner";
+import { useGlobalsStore } from "@/stores/editor/useGlobalsStore";
+import {
+  containsGlobalBinding,
+  GLOBALS_IN_COMPONENT_DESCRIPTION,
+  GLOBALS_IN_COMPONENT_TITLE,
+} from "@/lib/global-binding-utils";
 import { Icon } from "@/components/ui/icon";
 import {
   detachSpecificLayerFromComponent,
@@ -539,6 +545,16 @@ function LayerContextMenuInner({
   const handleCreateComponent = () => {
     // Use the already-resolved layer (works in both page and component context)
     if (!layer) return;
+
+    // Components are shared across funnels; globals are per funnel. Refuse
+    // (rather than silently strip) so the user decides what replaces them.
+    const globalIds = useGlobalsStore.getState().globals.map((g) => g.id);
+    if (containsGlobalBinding(layer, globalIds)) {
+      toast.error(GLOBALS_IN_COMPONENT_TITLE, {
+        description: GLOBALS_IN_COMPONENT_DESCRIPTION,
+      });
+      return;
+    }
 
     const defaultName = layer.customName || layer.name || "Component";
     setLayerName(defaultName);
