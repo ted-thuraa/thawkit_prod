@@ -329,8 +329,8 @@ const EMPTY_FORM: GlobalFormState = { name: "", type: "text", value: "" };
 export default function GlobalsManager({ timezone }: GlobalsManagerProps) {
   const {
     globals,
-    isLoading,
     hasLoaded,
+    loadError,
     loadGlobals,
     createGlobal,
     updateGlobal,
@@ -379,26 +379,23 @@ export default function GlobalsManager({ timezone }: GlobalsManagerProps) {
 
     setIsSaving(true);
     try {
-      if (editingId) {
-        const result = await updateGlobal(editingId, {
-          name: form.name.trim(),
-          type: form.type,
-          value: form.value || null,
-        });
-        if (result) {
-          toast.success("Global variable updated");
-          setDialogOpen(false);
-        }
+      const payload = {
+        name: form.name.trim(),
+        type: form.type,
+        value: form.value || null,
+      };
+      const result = editingId
+        ? await updateGlobal(editingId, payload)
+        : await createGlobal(payload);
+
+      if (result.ok) {
+        toast.success(
+          editingId ? "Global variable updated" : "Global variable created",
+        );
+        setDialogOpen(false);
       } else {
-        const result = await createGlobal({
-          name: form.name.trim(),
-          type: form.type,
-          value: form.value || null,
-        });
-        if (result) {
-          toast.success("Global variable created");
-          setDialogOpen(false);
-        }
+        // Keep the dialog open so nothing the user typed is lost.
+        toast.error(result.error);
       }
     } finally {
       setIsSaving(false);
@@ -407,9 +404,11 @@ export default function GlobalsManager({ timezone }: GlobalsManagerProps) {
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const ok = await deleteGlobal(deleteId);
-    if (ok) {
+    const result = await deleteGlobal(deleteId);
+    if (result.ok) {
       toast.success("Global variable deleted");
+    } else {
+      toast.error(result.error);
     }
     setDeleteId(null);
   };
@@ -435,7 +434,21 @@ export default function GlobalsManager({ timezone }: GlobalsManagerProps) {
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        {isLoading && !hasLoaded ? (
+        {!hasLoaded && loadError ? (
+          <div className="flex items-center justify-center h-full">
+            <Empty>
+              <EmptyTitle>Couldn&apos;t load global variables</EmptyTitle>
+              <EmptyDescription>{loadError}</EmptyDescription>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void loadGlobals()}
+              >
+                Try again
+              </Button>
+            </Empty>
+          </div>
+        ) : !hasLoaded ? (
           <div className="flex items-center justify-center p-8">
             <Spinner />
           </div>

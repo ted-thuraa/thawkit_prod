@@ -10,6 +10,7 @@ import {
   type BootstrapSectionName,
 } from "./useEditorBootstrapStore";
 import { useEditorStore } from "./useEditorStore";
+import { useGlobalsStore } from "./useGlobalsStore";
 import { useLayerStylesStore } from "./useLayerStylesStore";
 import { usePagesStore } from "./usePagesStore";
 
@@ -44,6 +45,9 @@ export function hydrateEditorStores(bootstrap: EditorBootstrapContext): void {
   useEditorStore.getState().resetForNewCampaign();
   useAssetsStore.getState().reset();
   useCollectionsStore.getState().reset();
+  // Global variables are funnel-scoped: never carry the previous campaign's
+  // values (or an in-flight request for them) into the next one.
+  useGlobalsStore.getState().reset();
   // Cached layer-level CMS data derived from the previous campaign's collections.
   useCollectionLayerStore.getState().clearAllLayerData();
 

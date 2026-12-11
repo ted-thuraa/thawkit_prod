@@ -13,12 +13,11 @@ import type {
 } from "@/types/funnel";
 
 /**
- * Client adapter for the Global Variables server actions — the successor of
- * the Ycode-ported `globalVariablesApi` in lib/api.ts (which called
- * `/ycode/api/globals/*` routes that don't exist in ThawKit). Method names and
- * the `{ data?, error? }` contract match it, so `useGlobalsStore` can switch
- * over by changing one import. Like the other editor adapters it never throws
- * and drops results that arrive after the editor moved to another campaign.
+ * Client adapter for the Global Variables server actions — it replaced the
+ * Ycode-ported `globalVariablesApi` that lib/api.ts used to carry (it called
+ * `/ycode/api/globals/*` routes that don't exist in ThawKit); `useGlobalsStore`
+ * is its only consumer. Like the other editor adapters it never throws and
+ * drops results that arrive after the editor moved to another campaign.
  *
  * Values are passed as-is: the server validates them against the variable's
  * type and proves any asset / page they reference belongs to the caller.

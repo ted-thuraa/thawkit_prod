@@ -970,47 +970,6 @@ export const colorVariablesApi = {
   },
 };
 
-export const globalVariablesApi = {
-  async getAll(): Promise<
-    ApiResponse<import("@/types/funnel").GlobalVariable[]>
-  > {
-    return apiRequest<import("@/types/funnel").GlobalVariable[]>(
-      "/ycode/api/globals",
-    );
-  },
-
-  async create(
-    data: import("@/types/funnel").CreateGlobalVariableData,
-  ): Promise<ApiResponse<import("@/types/funnel").GlobalVariable>> {
-    return apiRequest<import("@/types/funnel").GlobalVariable>(
-      "/ycode/api/globals",
-      {
-        method: "POST",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  async update(
-    id: string,
-    data: import("@/types/funnel").UpdateGlobalVariableData,
-  ): Promise<ApiResponse<import("@/types/funnel").GlobalVariable>> {
-    return apiRequest<import("@/types/funnel").GlobalVariable>(
-      `/ycode/api/globals/${id}`,
-      {
-        method: "PUT",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  async delete(id: string): Promise<ApiResponse<{ success: boolean }>> {
-    return apiRequest<{ success: boolean }>(`/ycode/api/globals/${id}`, {
-      method: "DELETE",
-    });
-  },
-};
-
 /**
  * Delete an asset (from both storage and database)
  *
