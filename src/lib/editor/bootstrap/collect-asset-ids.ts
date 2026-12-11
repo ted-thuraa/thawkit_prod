@@ -20,12 +20,15 @@
  *   - CMS values of image / audio / video / document fields: a single id, or
  *     a JSON array of ids (multi-asset); and link-field JSON values with
  *     `{ asset: { id } }`.
+ *   - Global variables: an `image` global's value is an asset id; a `link`
+ *     global may point at an asset (`{ type: "asset", asset: { id } }`).
  *
  * Known gap: asset ids embedded inside rich-text HTML are not extracted.
  * They are covered by the on-demand fetch path, not the preload.
  */
 
-import type { CollectionField } from "@/types/funnel";
+import { extractGlobalValueRefs } from "@/lib/editor/write/global-values";
+import type { CollectionField, GlobalVariableType } from "@/types/funnel";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -121,6 +124,30 @@ function collectAssetIdsFromValue(
   }
 }
 
+/** The slice of a global variable that can reference an asset. */
+export interface GlobalAssetSource {
+  type: GlobalVariableType;
+  value: string | null;
+  data?: unknown;
+}
+
+/** Ids referenced by one global variable (never throws on a malformed value). */
+function collectAssetIdsFromGlobal(
+  global: GlobalAssetSource,
+  out: Set<string>,
+): void {
+  if (typeof global.value === "string" && global.value !== "") {
+    for (const id of extractGlobalValueRefs(global.type, global.value).assetIds) {
+      add(out, id);
+    }
+  }
+  // `data` is free-form jsonb; scan it with the same structural rules as
+  // layer trees so an asset reference stored there is not silently missed.
+  if (global.data !== null && typeof global.data === "object") {
+    collectAssetIdsFromJson(global.data, out);
+  }
+}
+
 export interface ReferencedAssetSources {
   /** Any jsonb that may hold asset variables: page layers + settings, component layers/variants/variables, layer-style design. */
   json: readonly unknown[];
@@ -128,6 +155,11 @@ export interface ReferencedAssetSources {
   items: Readonly<
     Record<string, ReadonlyArray<{ values: Readonly<Record<string, string>> }>>
   >;
+  /**
+   * Funnel-scoped global variables. Optional so callers that only scan CMS
+   * values (e.g. the paged collection-items read) need not pass it.
+   */
+  globals?: readonly GlobalAssetSource[];
 }
 
 export function collectReferencedAssetIds(
@@ -136,6 +168,10 @@ export function collectReferencedAssetIds(
   const out = new Set<string>();
 
   for (const blob of sources.json) collectAssetIdsFromJson(blob, out);
+
+  for (const global of sources.globals ?? []) {
+    collectAssetIdsFromGlobal(global, out);
+  }
 
   for (const [collectionId, items] of Object.entries(sources.items)) {
     const typeByFieldId = new Map<string, string>();

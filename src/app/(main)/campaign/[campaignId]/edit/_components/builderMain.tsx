@@ -191,6 +191,7 @@ export function CampaignEditorMain({
     const failed: string[] = [];
     if (sectionErrors.assets) failed.push("media library");
     if (sectionErrors.collections) failed.push("CMS collections");
+    if (sectionErrors.globals) failed.push("global variables");
     if (failed.length === 0) return;
     toast.error(`Couldn't load your ${failed.join(" and ")}`, {
       description:

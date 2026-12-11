@@ -27,7 +27,7 @@ import { usePagesStore } from "./usePagesStore";
  *   1. reset everything bound to the previous campaign (the editor store's
  *      reset also clears the pages store and restores the sidebar tab),
  *   2. hydrate critical data (pages → styles → components),
- *   3. hydrate optional sections (assets, collections),
+ *   3. hydrate optional sections (assets, collections, globals),
  *   4. mark this campaign as hydrated — the UI gates on this last step.
  *
  * Idempotent: running it twice for the same payload (React StrictMode's
@@ -78,6 +78,15 @@ export function hydrateEditorStores(bootstrap: EditorBootstrapContext): void {
   } else {
     sectionErrors.collections = bootstrap.collections.error;
     useCollectionsStore.getState().setLoadError(bootstrap.collections.error);
+  }
+
+  if (bootstrap.globals.status === "ready") {
+    useGlobalsStore.getState().hydrateFromBootstrap(bootstrap.globals.data);
+  } else {
+    // Stays "not loaded" (so the Globals manager retries on open) but carries
+    // the reason, and the section error drives the one-time notice.
+    sectionErrors.globals = bootstrap.globals.error;
+    useGlobalsStore.getState().setLoadError(bootstrap.globals.error);
   }
 
   // 4 ── mark ready

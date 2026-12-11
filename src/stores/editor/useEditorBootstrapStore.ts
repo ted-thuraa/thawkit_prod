@@ -18,7 +18,7 @@ import { create } from "zustand";
  * through this module-level singleton.
  */
 
-export type BootstrapSectionName = "assets" | "collections";
+export type BootstrapSectionName = "assets" | "collections" | "globals";
 
 interface EditorBootstrapState {
   status: "idle" | "ready";

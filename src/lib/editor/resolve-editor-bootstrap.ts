@@ -16,6 +16,7 @@ import type {
   Asset,
   AssetFolder,
   Component,
+  GlobalVariable,
   LayerStyle,
   Page,
   PageLayers,
@@ -33,6 +34,7 @@ import {
   mergeAssets,
 } from "@/lib/editor/bootstrap/load-assets";
 import { loadCollectionsBootstrap } from "@/lib/editor/bootstrap/load-collections";
+import { loadGlobalsBootstrap } from "@/lib/editor/bootstrap/load-globals";
 import type {
   AssetsBootstrapData,
   BootstrapSection,
@@ -75,6 +77,12 @@ export interface EditorBootstrapContext {
    * of items per collection. OPTIONAL section, same degradation rule.
    */
   collections: BootstrapSection<CollectionsBootstrapData>;
+  /**
+   * Global variables (funnel-scoped), in display order. OPTIONAL section,
+   * same degradation rule: a failure leaves the canvas without global values
+   * (and the Globals manager retries on open) but never blocks page editing.
+   */
+  globals: BootstrapSection<GlobalVariable[]>;
   /** ISO timestamp of when the server assembled this payload. */
   generatedAt: string;
 }
@@ -100,21 +108,22 @@ export interface EditorBootstrapContext {
  * instead of via a persisted client store.
  *
  * SCOPE: pages (ordered), the organization's reusable components/layer
- * styles, the media library (assets + folders) and the funnel's CMS
- * collections. Deliberately excludes `funnelVersions` (publish snapshots,
+ * styles, the media library (assets + folders), the funnel's CMS
+ * collections and the funnel's global variables. Deliberately excludes `funnelVersions` (publish snapshots,
  * not editable draft data) and Ycode's settings/locales/fonts/maps entries,
  * which have no ThawKit backing yet.
  *
  * TWO TIERS:
  *   - CRITICAL (pages, components, layerStyles): all-or-nothing, as before.
- *   - OPTIONAL (assets, collections): isolated by `runSection` — a failure
+ *   - OPTIONAL (assets, collections, globals): isolated by `runSection` — a failure
  *     is logged against the section and delivered as `status: "error"`, so
  *     page editing never dies because a CMS or media query broke.
  *
  * LOAD ORDER: wave 1 runs the critical reads, the collections loader and the
  * independent half of the assets loader (folders + first library page) in
  * parallel. Wave 2 loads the assets the content REFERENCES — their ids can
- * only be known once pages, components, styles and CMS values are in hand.
+ * only be known once pages, components, styles, CMS values and global
+ * variables (image / asset-link globals) are in hand.
  * Every query is tenant-scoped from `campaign` / `funnelRow` (validated
  * above), never from client input.
  *
@@ -186,6 +195,9 @@ export const resolveEditorBootstrap = cache(
     const collectionsPromise = runSection("collections", logContext, () =>
       loadCollectionsBootstrap(funnelRow.id),
     );
+    const globalsPromise = runSection("globals", logContext, () =>
+      loadGlobalsBootstrap(funnelRow.id),
+    );
     const assetsBasePromise = runSection("assets", logContext, () =>
       loadAssetFoldersAndLibraryPage(campaign.organizationId),
     );
@@ -227,8 +239,9 @@ export const resolveEditorBootstrap = cache(
     const components = componentsFromRows(componentRows);
     const layerStyles = layerStylesFromRows(layerStyleRows);
 
-    const [collections, assetsBase] = await Promise.all([
+    const [collections, globals, assetsBase] = await Promise.all([
       collectionsPromise,
+      globalsPromise,
       assetsBasePromise,
     ]);
 
@@ -243,6 +256,8 @@ export const resolveEditorBootstrap = cache(
         json: [pageLayers, pages, components, layerStyles],
         fields: collections.status === "ready" ? collections.data.fields : {},
         items: collections.status === "ready" ? collections.data.items : {},
+        // An image global is useless on the canvas without its asset row.
+        globals: globals.status === "ready" ? globals.data : [],
       },
     );
 
@@ -255,6 +270,7 @@ export const resolveEditorBootstrap = cache(
       layerStyles,
       assets,
       collections,
+      globals,
       generatedAt: new Date().toISOString(),
     };
   },

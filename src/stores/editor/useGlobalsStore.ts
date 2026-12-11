@@ -60,6 +60,12 @@ interface GlobalsActions {
   getGlobalById: (id: string) => GlobalVariable | undefined;
   /** Replaces the state with server-provided globals (editor bootstrap). */
   hydrateFromBootstrap: (globals: GlobalVariable[]) => void;
+  /**
+   * Records that the bootstrap could not load globals. The store stays in the
+   * not-loaded state (empty list, `hasLoaded: false`) so the manager's
+   * on-open `loadGlobals()` retries; `loadError` carries the reason.
+   */
+  setLoadError: (message: string) => void;
   /** Back to the initial state; abandons any in-flight request. */
   reset: () => void;
 }
@@ -223,6 +229,14 @@ export const useGlobalsStore = create<GlobalsStore>((set, get) => {
         hasLoaded: true,
         loadError: null,
       });
+    },
+
+    setLoadError: (message) => {
+      // Invalidate anything in flight: it began before this authoritative
+      // "the bootstrap failed" and must not repopulate the store out of order.
+      epoch += 1;
+      inFlightLoad = null;
+      set({ ...INITIAL_STATE, loadError: message });
     },
 
     reset: () => {
