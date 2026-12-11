@@ -33,7 +33,13 @@ import { NotFoundError } from "@/lib/errors";
 import type { Asset } from "@/types/funnel";
 
 export interface AssetUsage {
-  kind: "page" | "component" | "layer_style" | "cms_item" | "published_version";
+  kind:
+    | "page"
+    | "component"
+    | "layer_style"
+    | "cms_item"
+    | "global_variable"
+    | "published_version";
   id: string;
   name: string;
 }
@@ -110,6 +116,7 @@ export function describeUsages(usages: readonly AssetUsage[]): string {
     component: "component",
     layer_style: "layer style",
     cms_item: "CMS collection",
+    global_variable: "global variable",
     published_version: "published funnel",
   };
   const parts = usages.slice(0, 5).map((u) => `${label[u.kind]} “${u.name}”`);

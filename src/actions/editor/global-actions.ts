@@ -10,6 +10,7 @@ import {
   createGlobalVariable,
   deleteGlobalVariable,
   listGlobalVariables,
+  requireGlobalInFunnel,
   updateGlobalVariable,
 } from "@/lib/editor/write/global-mutations";
 import {
@@ -17,6 +18,8 @@ import {
   updateGlobalVariableSchema,
 } from "@/lib/editor/write/global-schemas";
 import { uuidSchema } from "@/lib/editor/write/schemas";
+import type { GlobalUsageResult } from "@/lib/collection-usage-scan";
+import { getGlobalUsage } from "@/lib/global-usage-utils";
 import type { GlobalVariable } from "@/types/funnel";
 
 /**
@@ -100,5 +103,20 @@ export async function deleteGlobalVariableAction(
     return { success: true, data: { id } };
   } catch (error) {
     return toErrorResult(error, "Failed to delete the global variable.");
+  }
+}
+
+export async function getGlobalUsageAction(
+  campaignId: string,
+  globalId: string,
+): Promise<ActionResult<GlobalUsageResult>> {
+  try {
+    const scope = await authorize(campaignId);
+    const id = uuidSchema.parse(globalId);
+    // Prove ownership first: usage of another funnel's global is not ours to tell.
+    await requireGlobalInFunnel(scope, id);
+    return { success: true, data: await getGlobalUsage(scope, id) };
+  } catch (error) {
+    return toErrorResult(error, "Failed to check where the global variable is used.");
   }
 }

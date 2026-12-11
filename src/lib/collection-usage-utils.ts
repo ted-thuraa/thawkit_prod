@@ -46,7 +46,8 @@ export type {
   UsageEntry,
 } from "./collection-usage-scan";
 
-async function loadPageRows(funnelId: string): Promise<ScannableRow[]> {
+/** Draft pages of one funnel, as scannable rows. Shared with the global-usage check. */
+export async function loadPageRows(funnelId: string): Promise<ScannableRow[]> {
   const rows = await db
     .select({
       id: page.id,
@@ -63,7 +64,8 @@ async function loadPageRows(funnelId: string): Promise<ScannableRow[]> {
   }));
 }
 
-async function loadComponentRows(
+/** Components of one organization, as scannable rows. Shared with the global-usage check. */
+export async function loadComponentRows(
   organizationId: string,
 ): Promise<ScannableRow[]> {
   const rows = await db

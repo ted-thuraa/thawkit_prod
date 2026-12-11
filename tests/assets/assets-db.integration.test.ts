@@ -174,6 +174,74 @@ describe.skipIf(!URL)("asset library SQL (real Postgres)", () => {
       expect((await usage.findAssetUsages(orgB, asset.id)).map((u) => u.kind)).toEqual(["page"]);
     });
 
+    describe("global variables", () => {
+      let n = 0;
+      const addGlobal = async (org: string, type: string, value: string | null, data: unknown = {}) => {
+        const name = `Logo_${run}_${++n}`;
+        const [row] = (
+          await pool.query(
+            `INSERT INTO global_variables (funnel_id, name, type, value, data, "order") VALUES ($1,$2,$3,$4,$5::jsonb,$6) RETURNING id, name`,
+            [`fun_${org}`, name, type, value, JSON.stringify(data), n],
+          )
+        ).rows;
+        return row as { id: string; name: string };
+      };
+
+      it("an image global's value counts as a use", async () => {
+        const { asset } = await newAsset(orgA, `k_${run}_gimg`);
+        const g = await addGlobal(orgA, "image", asset.id);
+        expect(await usage.findAssetUsages(orgA, asset.id)).toEqual([{ kind: "global_variable", id: g.id, name: g.name }]);
+      });
+
+      it("matches an UPPER-case id (the write layer accepts and stores it as typed)", async () => {
+        const { asset } = await newAsset(orgA, `k_${run}_gup`);
+        const g = await addGlobal(orgA, "image", asset.id.toUpperCase());
+        expect((await usage.findAssetUsages(orgA, asset.id)).map((u) => u.id)).toEqual([g.id]);
+      });
+
+      it("an asset LINK global and an id inside a global's data count too", async () => {
+        const { asset } = await newAsset(orgA, `k_${run}_glink`);
+        const link = await addGlobal(orgA, "link", JSON.stringify({ type: "asset", asset: { id: asset.id } }));
+        const viaData = await addGlobal(orgA, "text", "x", { image: { asset_id: asset.id } });
+        const found = await usage.findAssetUsages(orgA, asset.id);
+        expect(found.filter((u) => u.kind === "global_variable").map((u) => u.id).sort()).toEqual([link.id, viaData.id].sort());
+      });
+
+      it("ignores globals that do not reference it, and never reports another organization's global", async () => {
+        const { asset } = await newAsset(orgA, `k_${run}_giso`);
+        const { asset: other } = await newAsset(orgA, `k_${run}_gother`);
+        await addGlobal(orgA, "image", other.id);
+        await addGlobal(orgA, "text", "no asset here");
+        await addGlobal(orgA, "image", null);
+        const theirs = await addGlobal(orgB, "image", asset.id); // org B holds the id text
+
+        expect(await usage.findAssetUsages(orgA, asset.id)).toEqual([]);
+        expect((await usage.findAssetUsages(orgB, asset.id)).map((u) => u.id)).toEqual([theirs.id]);
+      });
+
+      it("blocks deleting the asset until the global lets go of it", async () => {
+        const { asset } = await newAsset(orgA, `k_${run}_glife`);
+        const g = await addGlobal(orgA, "image", asset.id);
+        const deps = {
+          getAsset: repo.getDraftAsset,
+          findUsages: usage.findAssetUsages,
+          markDeleted: repo.markAssetDeleted,
+          deleteObject: async () => {},
+          log: { warn: () => {} },
+        };
+
+        const blocked = await lifecycle.deleteAsset(orgA, asset.id, deps);
+        expect(blocked.status).toBe("in_use");
+        if (blocked.status === "in_use") {
+          expect(lifecycle.describeUsages(blocked.usages)).toBe(`global variable “${g.name}”`);
+        }
+        expect(await repo.getDraftAsset(orgA, asset.id)).not.toBeNull();
+
+        await pool.query(`UPDATE global_variables SET value = NULL WHERE id = $1`, [g.id]);
+        expect((await lifecycle.deleteAsset(orgA, asset.id, deps)).status).toBe("deleted");
+      });
+    });
+
     it("full lifecycle on the real DB: blocked while referenced, deleted once the reference is gone", async () => {
       const { asset } = await newAsset(orgA, `k_${run}_life`);
       await seedReferences(orgA, asset.id);

@@ -10,6 +10,7 @@ import {
 } from "@/drizzle/schemas/globals-schema";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { isValidAssetForField } from "@/lib/collection-field-utils";
+import { getGlobalUsage } from "@/lib/global-usage-utils";
 import { loadAssetsByIds } from "@/lib/editor/bootstrap/load-assets";
 import { globalVariableFromRow } from "@/lib/editor/bootstrap/mappers";
 import type { CampaignScope } from "@/lib/editor/read/guards";
@@ -52,9 +53,12 @@ import {
  *    unique indexes remain the authority (they close the race the pre-check
  *    would leave).
  *
- * NOT HERE YET: refusing to delete a global that layers still bind to. That
- * needs the usage scan extended to `global_id` bindings (roadmap Phase 5);
- * until then deleting a global leaves its bindings unresolved.
+ *  - A global that pages or components still bind to cannot be deleted
+ *    (`getGlobalUsage`), so a delete never leaves silently-empty bindings.
+ *    The check and the delete are not one atomic step (layer trees are jsonb
+ *    saved by autosave and cannot be row-locked): a binding saved in the gap
+ *    resolves to an empty value, which is the editor's existing behaviour for
+ *    an unresolvable binding — never an error.
  * ─────────────────────────────────────────────────────────────────────────
  */
 
@@ -334,7 +338,19 @@ export async function deleteGlobalVariable(
   scope: CampaignScope,
   globalId: string,
 ): Promise<void> {
-  if (!isUuidString(globalId)) throw notFound(globalId);
+  // Existence + ownership first, so a foreign / unknown id gets the same
+  // NotFound as before and never reveals usage information.
+  const row = await requireGlobalInFunnel(scope, globalId);
+
+  const usage = await getGlobalUsage(scope, row.id);
+  if (usage.total > 0) {
+    throw new ValidationError(
+      "This global variable is still in use. Remove its usages before deleting it.",
+      undefined,
+      { globalId: row.id, total: usage.total },
+    );
+  }
+
   const deleted = await db
     .delete(globalVariable)
     .where(

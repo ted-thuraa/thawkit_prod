@@ -3,6 +3,7 @@
 import {
   createGlobalVariableAction,
   deleteGlobalVariableAction,
+  getGlobalUsageAction,
   listGlobalVariablesAction,
   updateGlobalVariableAction,
 } from "@/actions/editor/global-actions";
@@ -16,7 +17,7 @@ import type {
  * Client adapter for the Global Variables server actions — it replaced the
  * Ycode-ported `globalVariablesApi` that lib/api.ts used to carry (it called
  * `/ycode/api/globals/*` routes that don't exist in ThawKit); `useGlobalsStore`
- * is its only consumer. Like the other editor adapters it never throws and
+ * and the delete-global dialog (usage check) are its consumers. Like the other editor adapters it never throws and
  * drops results that arrive after the editor moved to another campaign.
  *
  * Values are passed as-is: the server validates them against the variable's
@@ -33,4 +34,8 @@ export const globalVariablesActionsApi = {
 
   delete: (id: string) =>
     callEditorAction((c) => deleteGlobalVariableAction(c, id)),
+
+  /** Which pages / components still bind to this global (delete is refused while any do). */
+  getUsage: (id: string) =>
+    callEditorAction((c) => getGlobalUsageAction(c, id)),
 };

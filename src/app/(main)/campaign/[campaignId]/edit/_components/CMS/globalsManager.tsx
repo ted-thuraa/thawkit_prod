@@ -37,7 +37,6 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Tooltip,
   TooltipContent,
@@ -46,6 +45,7 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useGlobalsStore } from "@/stores/editor/useGlobalsStore";
+import DeleteGlobalDialog from "./DeleteGlobalDialog";
 import { useAssetsStore } from "@/stores/editor/useAssetsStore";
 import { useEditorStore } from "@/stores/editor/useEditorStore";
 import {
@@ -334,7 +334,6 @@ export default function GlobalsManager({ timezone }: GlobalsManagerProps) {
     loadGlobals,
     createGlobal,
     updateGlobal,
-    deleteGlobal,
   } = useGlobalsStore();
   const getAsset = useAssetsStore((state) => state.getAsset);
 
@@ -400,17 +399,6 @@ export default function GlobalsManager({ timezone }: GlobalsManagerProps) {
     } finally {
       setIsSaving(false);
     }
-  };
-
-  const handleDelete = async () => {
-    if (!deleteId) return;
-    const result = await deleteGlobal(deleteId);
-    if (result.ok) {
-      toast.success("Global variable deleted");
-    } else {
-      toast.error(result.error);
-    }
-    setDeleteId(null);
   };
 
   // Reset the value when the type changes so we don't carry an incompatible
@@ -612,17 +600,14 @@ export default function GlobalsManager({ timezone }: GlobalsManagerProps) {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteId(null);
-        }}
-        title="Delete global variable"
-        description="This will remove the global variable. Layers using it will no longer resolve a value."
-        confirmLabel="Delete"
-        confirmVariant="destructive"
-        onConfirm={handleDelete}
-      />
+      {/* Mounted only while a delete is pending, so every attempt starts with a
+          fresh usage check instead of a cached one. */}
+      {deleteId !== null && (
+        <DeleteGlobalDialog
+          globalId={deleteId}
+          onClose={() => setDeleteId(null)}
+        />
+      )}
     </div>
   );
 }

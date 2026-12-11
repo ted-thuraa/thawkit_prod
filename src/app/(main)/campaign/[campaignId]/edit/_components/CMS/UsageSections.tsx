@@ -4,12 +4,13 @@ import type {
   CollectionFieldUsageResult,
   CollectionUsageResult,
   DependentFieldUsageEntry,
+  GlobalUsageResult,
   UsageEntry,
 } from "@/lib/collection-usage-scan";
 
 /**
- * Renders the "still in use" breakdown shown by the delete-collection and
- * delete-field dialogs. Pure presentation of the server's usage result.
+ * Renders the "still in use" breakdown shown by the delete-collection,
+ * delete-field and delete-global dialogs. Pure presentation of the server's usage result.
  */
 
 function UsageGroup({
@@ -122,6 +123,27 @@ export function FieldUsageSections({
           unit="field"
         >
           <FieldEntryList entries={usage.dependentFields} />
+        </UsageGroup>
+      )}
+    </div>
+  );
+}
+
+export function GlobalUsageSections({ usage }: { usage: GlobalUsageResult }) {
+  return (
+    <div className="space-y-2 text-muted-foreground">
+      {usage.pages.length > 0 && (
+        <UsageGroup title="Pages" count={usage.pages.length} unit="item">
+          <EntryList entries={usage.pages} />
+        </UsageGroup>
+      )}
+      {usage.components.length > 0 && (
+        <UsageGroup
+          title="Components"
+          count={usage.components.length}
+          unit="item"
+        >
+          <EntryList entries={usage.components} />
         </UsageGroup>
       )}
     </div>

@@ -2662,6 +2662,8 @@ export default function FileManagerDialog({
                   ["Components", assetUsage.components],
                   ["Layer styles", assetUsage.layerStyles],
                   ["CMS collections", assetUsage.cmsItems],
+                  // `?? []`: an older server (mid-deploy) omits this group.
+                  ["Global variables", assetUsage.globals ?? []],
                   ["Published funnels", assetUsage.publishedFunnels],
                 ] as const
               )

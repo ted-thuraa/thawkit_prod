@@ -10,6 +10,8 @@ export interface AssetUsageSummary {
   layerStyles: Array<{ id: string; name: string }>;
   /** `name` is the collection the item belongs to. */
   cmsItems: Array<{ id: string; name: string }>;
+  /** Global variables whose image / asset-link value points at the asset. */
+  globals: Array<{ id: string; name: string }>;
   /** Funnels whose CURRENT published version references the asset. */
   publishedFunnels: Array<{ id: string; name: string }>;
 }
@@ -23,6 +25,7 @@ export function summarizeUsages(usages: readonly AssetUsage[]): AssetUsageSummar
     components: pick("component"),
     layerStyles: pick("layer_style"),
     cmsItems: pick("cms_item"),
+    globals: pick("global_variable"),
     publishedFunnels: pick("published_version"),
   };
 }

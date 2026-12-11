@@ -11,6 +11,8 @@ const m = {
   createGlobalVariable: vi.fn(),
   updateGlobalVariable: vi.fn(),
   deleteGlobalVariable: vi.fn(),
+  requireGlobalInFunnel: vi.fn(),
+  getGlobalUsage: vi.fn(),
 };
 
 vi.mock("@/lib/editor/read/guards", () => ({
@@ -21,12 +23,16 @@ vi.mock("@/lib/editor/write/global-mutations", () => ({
   createGlobalVariable: (...a: unknown[]) => m.createGlobalVariable(...a),
   updateGlobalVariable: (...a: unknown[]) => m.updateGlobalVariable(...a),
   deleteGlobalVariable: (...a: unknown[]) => m.deleteGlobalVariable(...a),
+  requireGlobalInFunnel: (...a: unknown[]) => m.requireGlobalInFunnel(...a),
+}));
+vi.mock("@/lib/global-usage-utils", () => ({
+  getGlobalUsage: (...a: unknown[]) => m.getGlobalUsage(...a),
 }));
 vi.mock("@/lib/logger", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { ForbiddenError, UnauthenticatedError, ValidationError } from "@/lib/errors";
+import { ForbiddenError, NotFoundError, UnauthenticatedError, ValidationError } from "@/lib/errors";
 import * as actions from "@/actions/editor/global-actions";
 
 const CAMP = "camp_1";
@@ -37,6 +43,7 @@ const cases: Array<[string, () => Promise<unknown>, () => ReturnType<typeof vi.f
   ["createGlobalVariableAction", () => actions.createGlobalVariableAction(CAMP, { name: "Company", type: "text", value: "Acme" }), () => m.createGlobalVariable],
   ["updateGlobalVariableAction", () => actions.updateGlobalVariableAction(CAMP, G, { value: "x" }), () => m.updateGlobalVariable],
   ["deleteGlobalVariableAction", () => actions.deleteGlobalVariableAction(CAMP, G), () => m.deleteGlobalVariable],
+  ["getGlobalUsageAction", () => actions.getGlobalUsageAction(CAMP, G), () => m.getGlobalUsage],
 ];
 
 beforeEach(() => {
@@ -71,6 +78,34 @@ describe.each(cases)("%s", (_name, call, target) => {
     const res = (await call()) as { success: boolean; error: string };
     expect(res.success).toBe(false);
     expect(res.error).not.toMatch(/db-prod|5432|refused/);
+  });
+});
+
+describe("getGlobalUsageAction", () => {
+  it("proves the global belongs to the caller's funnel BEFORE reading usage", async () => {
+    const order: string[] = [];
+    m.requireGlobalInFunnel.mockImplementation(async () => void order.push("ownership"));
+    m.getGlobalUsage.mockImplementation(async () => (order.push("usage"), { pages: [], components: [], total: 0 }));
+
+    const res = await actions.getGlobalUsageAction(CAMP, G);
+
+    expect(res).toEqual({ success: true, data: { pages: [], components: [], total: 0 } });
+    expect(order).toEqual(["ownership", "usage"]);
+    expect(m.requireGlobalInFunnel).toHaveBeenCalledWith(scope, G);
+    expect(m.getGlobalUsage).toHaveBeenCalledWith(scope, G);
+  });
+
+  it("tells a caller nothing about another funnel's global (NotFound, no usage read)", async () => {
+    m.requireGlobalInFunnel.mockRejectedValue(new NotFoundError("Global variable not found."));
+    const res = await actions.getGlobalUsageAction(CAMP, G);
+    expect(res).toEqual({ success: false, error: "Global variable not found." });
+    expect(m.getGlobalUsage).not.toHaveBeenCalled();
+  });
+
+  it("rejects a malformed id before any data access", async () => {
+    expect(await actions.getGlobalUsageAction(CAMP, "nope")).toEqual({ success: false, error: "Invalid request." });
+    expect(m.requireGlobalInFunnel).not.toHaveBeenCalled();
+    expect(m.getGlobalUsage).not.toHaveBeenCalled();
   });
 });
 

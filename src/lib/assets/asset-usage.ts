@@ -11,6 +11,7 @@ import {
   collectionItem,
   collectionItemValue,
 } from "@/drizzle/schemas/collections-schema";
+import { globalVariable } from "@/drizzle/schemas/globals-schema";
 import { isUuid } from "@/lib/editor/bootstrap/collect-asset-ids";
 import type { AssetUsage } from "./delete-asset";
 
@@ -29,7 +30,9 @@ import type { AssetUsage } from "./delete-asset";
  *
  * WHAT IS SCANNED (all org-scoped via funnel/organization joins):
  *   pages (layers, settings) · components (layers, variants, variables) ·
- *   layer styles (design) · CMS draft values · the CURRENT published snapshot
+ *   layer styles (design) · CMS draft values · global variables (an image
+ *   global's value, an asset link, or an asset id inside its `data`) · the
+ *   CURRENT published snapshot
  *   (`funnel_version.compiledSchema`, is_current) — a live published funnel
  *   must not lose its images. Older, non-current versions are NOT scanned:
  *   they would make an asset undeletable forever.
@@ -47,7 +50,7 @@ export async function findAssetUsages(
   const needle = `%${assetId.toLowerCase()}%`;
   const like = (column: unknown) => sql`${column}::text LIKE ${needle}`;
 
-  const [pages, components, layerStyles, cmsValues, published] = await Promise.all([
+  const [pages, components, layerStyles, cmsValues, globals, published] = await Promise.all([
     db
       .select({ id: page.id, name: page.name })
       .from(page)
@@ -108,6 +111,21 @@ export async function findAssetUsages(
       .limit(PER_KIND_LIMIT),
 
     db
+      .select({ id: globalVariable.id, name: globalVariable.name })
+      .from(globalVariable)
+      .innerJoin(funnel, eq(funnel.id, globalVariable.funnelId))
+      .where(
+        and(
+          eq(funnel.organizationId, organizationId),
+          // Case-insensitive: the write layer accepts an upper-case UUID and
+          // stores it as typed, so a case-sensitive match would let such an
+          // image global's asset be deleted out from under it.
+          sql`(lower(${globalVariable.value}) LIKE ${needle} OR lower(${globalVariable.data}::text) LIKE ${needle})`,
+        ),
+      )
+      .limit(PER_KIND_LIMIT),
+
+    db
       .select({ id: funnelVersions.id, name: funnel.name })
       .from(funnelVersions)
       .innerJoin(funnel, eq(funnelVersions.funnelId, funnel.id))
@@ -126,6 +144,7 @@ export async function findAssetUsages(
     ...components.map((r) => ({ kind: "component" as const, id: r.id, name: r.name })),
     ...layerStyles.map((r) => ({ kind: "layer_style" as const, id: r.id, name: r.name })),
     ...cmsValues.map((r) => ({ kind: "cms_item" as const, id: r.id, name: r.name })),
+    ...globals.map((r) => ({ kind: "global_variable" as const, id: r.id, name: r.name })),
     ...published.map((r) => ({ kind: "published_version" as const, id: r.id, name: r.name })),
   ];
 }

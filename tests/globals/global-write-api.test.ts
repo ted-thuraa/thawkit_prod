@@ -8,12 +8,14 @@ const actions = {
   createGlobalVariableAction: vi.fn(),
   updateGlobalVariableAction: vi.fn(),
   deleteGlobalVariableAction: vi.fn(),
+  getGlobalUsageAction: vi.fn(),
 };
 vi.mock("@/actions/editor/global-actions", () => ({
   listGlobalVariablesAction: (...a: unknown[]) => actions.listGlobalVariablesAction(...a),
   createGlobalVariableAction: (...a: unknown[]) => actions.createGlobalVariableAction(...a),
   updateGlobalVariableAction: (...a: unknown[]) => actions.updateGlobalVariableAction(...a),
   deleteGlobalVariableAction: (...a: unknown[]) => actions.deleteGlobalVariableAction(...a),
+  getGlobalUsageAction: (...a: unknown[]) => actions.getGlobalUsageAction(...a),
 }));
 // editor-read-api imports the read actions; they are irrelevant here.
 vi.mock("@/actions/editor/editor-read-actions", () => ({
@@ -55,6 +57,16 @@ describe("globalVariablesActionsApi", () => {
     expect(actions.createGlobalVariableAction).toHaveBeenCalledWith("camp_1", { name: "A", type: "text", value: "x" });
     expect(actions.updateGlobalVariableAction).toHaveBeenCalledWith("camp_1", G, { value: "y" });
     expect(actions.deleteGlobalVariableAction).toHaveBeenCalledWith("camp_1", G);
+  });
+
+  it("getUsage passes the campaign id and returns the usage", async () => {
+    const usage = { pages: [{ id: "p1", name: "Landing" }], components: [], total: 1 };
+    actions.getGlobalUsageAction.mockResolvedValue({ success: true, data: usage });
+    expect(await api.getUsage(G)).toEqual({ data: usage });
+    expect(actions.getGlobalUsageAction).toHaveBeenCalledWith("camp_1", G);
+
+    actions.getGlobalUsageAction.mockResolvedValue({ success: false, error: "Global variable not found." });
+    expect(await api.getUsage(G)).toEqual({ error: "Global variable not found." });
   });
 
   it("turns a failure result into { error } and never throws", async () => {

@@ -395,6 +395,145 @@ describe.skipIf(!URL)("Global Variables write layer (real Postgres)", () => {
     });
   });
 
+  describe("delete protection (usage)", () => {
+    let u: typeof import("@/lib/global-usage-utils");
+    beforeAll(async () => {
+      u = await import("@/lib/global-usage-utils");
+    });
+
+    const binding = (id: string, source = "global") => ({
+      type: "field",
+      data: { field_id: id, field_type: "text", relationships: [], source, ...(source === "global" ? { global_id: id } : {}) },
+    });
+    const textLayer = (id: string) => ({ id: `l_${id.slice(0, 4)}`, name: "text", variables: { text: binding(id) } });
+
+    const addPageWith = async (funnel: string, name: string, layers: unknown, settings: unknown = {}) => {
+      const id = `pg_${randomUUID().slice(0, 8)}`;
+      await pool.query(
+        `INSERT INTO pages (id, funnel_id, slug, name, "order", page_type, layers, settings)
+         VALUES ($1, $2, $3, $4, 0, 'normal_page', $5::jsonb, $6::jsonb)`,
+        [id, funnel, `s_${randomUUID().slice(0, 6)}`, name, JSON.stringify(layers), JSON.stringify(settings)],
+      );
+      return id;
+    };
+    const addComponent = async (o: string, name: string, cols: { layers?: unknown; variants?: unknown; variables?: unknown }) => {
+      const id = `cmp_${randomUUID().slice(0, 8)}`;
+      await pool.query(
+        `INSERT INTO component (id, organization_id, name, layers, variants, variables) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb)`,
+        [id, o, name, JSON.stringify(cols.layers ?? []), cols.variants === undefined ? null : JSON.stringify(cols.variants), cols.variables === undefined ? null : JSON.stringify(cols.variables)],
+      );
+      return id;
+    };
+    const exists = async (id: string) => (await q(`SELECT 1 FROM global_variables WHERE id = $1`, [id])).length === 1;
+
+    /** A funnel of its own, so bindings seeded here never leak into other tests. */
+    async function freshFunnel() {
+      const funnelId = `funU_${randomUUID().slice(0, 8)}`;
+      await seedFunnel(org, funnelId);
+      return { organizationId: org, funnelId };
+    }
+
+    it("refuses to delete a global a page layer binds to, and keeps the row", async () => {
+      const f = await freshFunnel();
+      const g = await mut.createGlobalVariable(f, { name: nm("Used"), type: "text", value: "Acme" });
+      await addPageWith(f.funnelId, "Landing", [{ id: "root", children: [textLayer(g.id)] }]);
+
+      const err = await mut.deleteGlobalVariable(f, g.id).catch((e) => e);
+
+      expect(err).toBeInstanceOf(ValidationError);
+      expect(err.message).toMatch(/still in use/);
+      expect(await exists(g.id)).toBe(true);
+    });
+
+    it.each([
+      ["a page's settings", async (f: { funnelId: string }, id: string) => void (await addPageWith(f.funnelId, "P", [], { seo: { title: binding(id) } }))],
+      ["a visibility condition (stored under fieldId)", async (f: { funnelId: string }, id: string) =>
+        void (await addPageWith(f.funnelId, "P", [{ id: "l", variables: { conditionalVisibility: { groups: [{ id: "g", conditions: [{ id: "c", source: "collection_field", fieldId: id, operator: "is_not_empty" }] }] } } }]))],
+      ["an inline variable inside a serialized rich-text document", async (f: { funnelId: string }, id: string) =>
+        void (await addPageWith(f.funnelId, "P", [{ id: "l", text: JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "dynamicVariable", attrs: { variable: binding(id) } }] }] }) }]))],
+      ["a component's layers", async (f: { organizationId: string }, id: string) => void (await addComponent(f.organizationId, "Hero", { layers: [textLayer(id)] }))],
+      ["a component's variants", async (f: { organizationId: string }, id: string) => void (await addComponent(f.organizationId, "Hero", { variants: [{ id: "v", layers: [textLayer(id)] }] }))],
+      ["a component's variables", async (f: { organizationId: string }, id: string) => void (await addComponent(f.organizationId, "Hero", { variables: [{ id: "x", default_value: binding(id) }] }))],
+    ])("refuses when %s binds the global", async (_label, seed) => {
+      const f = await freshFunnel();
+      const g = await mut.createGlobalVariable(f, { name: nm("U"), type: "text", value: "v" });
+      await seed(f, g.id);
+      expect(await mut.deleteGlobalVariable(f, g.id).catch((e) => e)).toBeInstanceOf(ValidationError);
+      expect(await exists(g.id)).toBe(true);
+      await pool.query(`DELETE FROM component WHERE organization_id = $1 AND name = 'Hero'`, [org]);
+    });
+
+    it("allows the delete once the last binding is removed", async () => {
+      const f = await freshFunnel();
+      const g = await mut.createGlobalVariable(f, { name: nm("Free"), type: "text", value: "v" });
+      const pageId = await addPageWith(f.funnelId, "Landing", [textLayer(g.id)]);
+      expect(await mut.deleteGlobalVariable(f, g.id).catch((e) => e)).toBeInstanceOf(ValidationError);
+
+      await pool.query(`UPDATE pages SET layers = '[]'::jsonb WHERE id = $1`, [pageId]);
+      await mut.deleteGlobalVariable(f, g.id);
+
+      expect(await exists(g.id)).toBe(false);
+    });
+
+    it("only a binding to THIS global blocks it: other globals and mere text do not", async () => {
+      const f = await freshFunnel();
+      const used = await mut.createGlobalVariable(f, { name: nm("A"), type: "text", value: "v" });
+      const free = await mut.createGlobalVariable(f, { name: nm("B"), type: "text", value: "v" });
+      await addPageWith(f.funnelId, "P", [textLayer(used.id), { id: "t", name: `note ${free.id}`, text: `mentions ${free.id}` }]);
+
+      await mut.deleteGlobalVariable(f, free.id); // not bound — only mentioned as plain text
+      expect(await exists(free.id)).toBe(false);
+      expect(await mut.deleteGlobalVariable(f, used.id).catch((e) => e)).toBeInstanceOf(ValidationError);
+    });
+
+    it("scopes the scan: pages of OTHER funnels and components of OTHER organizations do not block", async () => {
+      const f = await freshFunnel();
+      const other = await freshFunnel(); // same org, different funnel
+      const g = await mut.createGlobalVariable(f, { name: nm("Scoped"), type: "text", value: "v" });
+      await addPageWith(other.funnelId, "Elsewhere", [textLayer(g.id)]);
+      await addComponent(orgOther, "TheirHero", { layers: [textLayer(g.id)] });
+
+      expect((await u.getGlobalUsage(f, g.id)).total).toBe(0);
+      await mut.deleteGlobalVariable(f, g.id);
+      expect(await exists(g.id)).toBe(false);
+      await pool.query(`DELETE FROM component WHERE organization_id = $1 AND name = 'TheirHero'`, [orgOther]);
+    });
+
+    it("never reveals or touches another funnel's global: NotFound, row intact", async () => {
+      const f = await freshFunnel();
+      const theirs = await mut.createGlobalVariable(B, { name: nm("Theirs"), type: "text", value: "v" });
+      await addPageWith(f.funnelId, "Mine", [textLayer(theirs.id)]); // even if OUR page names their id
+
+      expect(await mut.deleteGlobalVariable(f, theirs.id).catch((e) => e)).toBeInstanceOf(NotFoundError);
+      expect(await mut.deleteGlobalVariable(f, "../etc").catch((e) => e)).toBeInstanceOf(NotFoundError);
+      expect(await exists(theirs.id)).toBe(true);
+    });
+
+    describe("getGlobalUsage", () => {
+      it("lists pages and components once each, sorted by name, with a total", async () => {
+        const f = await freshFunnel();
+        const g = await mut.createGlobalVariable(f, { name: nm("Listed"), type: "text", value: "v" });
+        await addPageWith(f.funnelId, "Pricing", [textLayer(g.id), textLayer(g.id)]); // two bindings → one entry
+        await addPageWith(f.funnelId, "Landing", [textLayer(g.id)]);
+        await addPageWith(f.funnelId, "Unrelated", [{ id: "x" }]);
+        await addComponent(org, "Footer", { layers: [textLayer(g.id)] });
+
+        const usage = await u.getGlobalUsage(f, g.id);
+
+        expect(usage.pages.map((p) => p.name)).toEqual(["Landing", "Pricing"]);
+        expect(usage.components.map((c) => c.name)).toEqual(["Footer"]);
+        expect(usage.total).toBe(3);
+        await pool.query(`DELETE FROM component WHERE organization_id = $1 AND name = 'Footer'`, [org]);
+      });
+
+      it("reports zero for an unused global", async () => {
+        const f = await freshFunnel();
+        const g = await mut.createGlobalVariable(f, { name: nm("Idle"), type: "text" });
+        expect(await u.getGlobalUsage(f, g.id)).toEqual({ pages: [], components: [], total: 0 });
+      });
+    });
+  });
+
   describe("per-funnel cap", () => {
     it("refuses to create more than MAX_GLOBALS_PER_FUNNEL, and frees a slot on delete", async () => {
       const funnel = `funCap_${run}`;

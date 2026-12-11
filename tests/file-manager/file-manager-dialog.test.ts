@@ -318,7 +318,7 @@ describe("asset deletion UI", () => {
       data: {
         total: 2,
         pages: [{ id: "p1", name: "Landing" }],
-        components: [], layerStyles: [], cmsItems: [],
+        components: [], layerStyles: [], cmsItems: [], globals: [],
         publishedFunnels: [{ id: "f1", name: "Spring sale" }],
       },
     });
@@ -333,10 +333,30 @@ describe("asset deletion UI", () => {
     expect(api.deleteAsset).not.toHaveBeenCalled();
   });
 
+  it("a file used ONLY by a global variable is also blocked, and the global is named", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    api.getUsage.mockResolvedValue({
+      data: {
+        total: 1,
+        pages: [], components: [], layerStyles: [], cmsItems: [], publishedFunnels: [],
+        globals: [{ id: "g1", name: "Company logo" }],
+      },
+    });
+    await renderDialog();
+    await startDelete(user, "rootA.png");
+
+    const dlg = await confirmDialog();
+    await waitFor(() => expect(within(dlg).getByText(/can.t be deleted yet/)).toBeTruthy());
+    expect(within(dlg).getByText("Global variables")).toBeTruthy();
+    expect(within(dlg).getByText("Company logo")).toBeTruthy();
+    expect((within(dlg).getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(api.deleteAsset).not.toHaveBeenCalled();
+  });
+
   it("an UNUSED file is deleted via the server and only then disappears", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     api.getUsage.mockResolvedValue({
-      data: { total: 0, pages: [], components: [], layerStyles: [], cmsItems: [], publishedFunnels: [] },
+      data: { total: 0, pages: [], components: [], layerStyles: [], cmsItems: [], globals: [], publishedFunnels: [] },
     });
     api.deleteAsset.mockResolvedValue({ ok: true });
     await renderDialog();
@@ -354,7 +374,7 @@ describe("asset deletion UI", () => {
   it("a server refusal/failure keeps the file and says so (no optimistic removal)", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     api.getUsage.mockResolvedValue({
-      data: { total: 0, pages: [], components: [], layerStyles: [], cmsItems: [], publishedFunnels: [] },
+      data: { total: 0, pages: [], components: [], layerStyles: [], cmsItems: [], globals: [], publishedFunnels: [] },
     });
     api.deleteAsset.mockResolvedValue({ ok: false, inUse: false, error: "The file could not be removed from storage. Nothing was changed — please try again." });
     await renderDialog();
