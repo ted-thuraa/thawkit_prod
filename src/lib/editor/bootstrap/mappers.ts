@@ -18,6 +18,7 @@ import type {
   Collection,
   CollectionField,
   CollectionItemWithValues,
+  GlobalVariable,
 } from "@/types/funnel";
 import type {
   AssetFolderRow,
@@ -28,6 +29,7 @@ import type {
   CollectionItemRow,
   CollectionRow,
 } from "@/drizzle/schemas/collections-schema";
+import type { GlobalVariableRow } from "@/drizzle/schemas/globals-schema";
 
 // Columns are `timestamp ... DEFAULT now()` and therefore nullable in the
 // schema; the domain types require a string. Epoch keeps the value a valid
@@ -164,4 +166,28 @@ export function foldItemValues(
     values[fieldId] = value;
   }
   return byItem;
+}
+
+// ─── Global variables ───────────────────────────────────────────────────────
+
+/**
+ * `global_variables` is a single-row table (see globals-schema.ts): there is
+ * no draft/published pair and no soft delete, so every live row is reported
+ * as `is_published: false` / `deleted_at: null` to stay compatible with the
+ * Ycode-derived `GlobalVariable` shape the editor resolution code consumes.
+ */
+export function globalVariableFromRow(row: GlobalVariableRow): GlobalVariable {
+  return {
+    id: row.id,
+    name: row.name,
+    key: row.key,
+    type: row.type,
+    value: row.value,
+    data: row.data ?? {},
+    order: row.order,
+    is_published: false,
+    created_at: iso(row.createdAt),
+    updated_at: iso(row.updatedAt),
+    deleted_at: null,
+  };
 }
