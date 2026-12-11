@@ -213,6 +213,7 @@ export const relations = defineRelations(schema, (r) => ({
     }),
     pages: r.many.page(),
     collections: r.many.collection(),
+    globalVariables: r.many.globalVariable(),
     funnelVersions: r.many.funnelVersions(),
     //questionCategories: r.many.questionCategories(),
   },
@@ -230,6 +231,17 @@ export const relations = defineRelations(schema, (r) => ({
     funnel: r.one.funnel({
       from: r.page.funnelId,
       to: r.funnel.id,
+    }),
+  },
+
+  // ── Global variables (CMS) ───────────────────────────────────────────────
+  // Funnel-scoped single rows — see the ownership + single-row notes in
+  // globals-schema.ts.
+  globalVariable: {
+    funnel: r.one.funnel({
+      from: r.globalVariable.funnelId,
+      to: r.funnel.id,
+      optional: false,
     }),
   },
 
