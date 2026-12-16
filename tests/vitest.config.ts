@@ -2,7 +2,7 @@ import path from "node:path";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  // tsconfig uses jsx:"preserve" (Next compiles it); tests transform JSX themselves.
+  // Next compiles JSX for the app; tests transform it themselves.
   esbuild: { jsx: "automatic" },
   resolve: {
     alias: {

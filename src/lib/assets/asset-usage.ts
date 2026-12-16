@@ -4,7 +4,7 @@ import "server-only";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/drizzle/db";
 import { funnel } from "@/drizzle/schemas/campaigns-schema";
-import { funnelVersions, page } from "@/drizzle/schemas/funnel-content-schema";
+import { funnelVersion, page } from "@/drizzle/schemas/funnel-content-schema";
 import { component, layerStyle } from "@/drizzle/schemas/design-system-schema";
 import {
   collection,
@@ -33,7 +33,7 @@ import type { AssetUsage } from "./delete-asset";
  *   layer styles (design) · CMS draft values · global variables (an image
  *   global's value, an asset link, or an asset id inside its `data`) · the
  *   CURRENT published snapshot
- *   (`funnel_version.compiledSchema`, is_current) — a live published funnel
+ *   (`funnel_versions.compiledSchema`, is_current) — a live published funnel
  *   must not lose its images. Older, non-current versions are NOT scanned:
  *   they would make an asset undeletable forever.
  *
@@ -126,14 +126,14 @@ export async function findAssetUsages(
       .limit(PER_KIND_LIMIT),
 
     db
-      .select({ id: funnelVersions.id, name: funnel.name })
-      .from(funnelVersions)
-      .innerJoin(funnel, eq(funnelVersions.funnelId, funnel.id))
+      .select({ id: funnelVersion.id, name: funnel.name })
+      .from(funnelVersion)
+      .innerJoin(funnel, eq(funnelVersion.funnelId, funnel.id))
       .where(
         and(
           eq(funnel.organizationId, organizationId),
-          eq(funnelVersions.isCurrent, true),
-          like(funnelVersions.compiledSchema),
+          eq(funnelVersion.isCurrent, true),
+          like(funnelVersion.compiledSchema),
         ),
       )
       .limit(PER_KIND_LIMIT),

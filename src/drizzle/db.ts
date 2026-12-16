@@ -20,8 +20,7 @@ import { relations } from "./relations";
  *
  * `relations.ts` required ZERO changes: under Relational Queries v2 the
  * graph addresses columns through the schema namespace rather than through
- * dialect-specific table objects. Same for schema.ts, tenant-scope.ts and
- * the relational reads in publishFunnel.ts.
+ * dialect-specific table objects. Same for schema.ts.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 

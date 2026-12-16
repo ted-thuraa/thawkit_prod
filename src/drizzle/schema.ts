@@ -28,4 +28,3 @@ export * from "./schemas/design-system-schema";
 export * from "./schemas/assets-schema";
 export * from "./schemas/collections-schema";
 export * from "./schemas/globals-schema";
-export * from "./schemas/runtime-schema";

@@ -8,8 +8,7 @@ import type { BootstrapSection } from "./types";
  * Tenant ids come from the already-validated campaign row, never from the
  * client — but RQB v2 silently DROPS a filter whose value is `undefined`, so
  * an empty id would turn a scoped query into a table scan. Fail loudly
- * instead (same rationale as `assertOrganizationId` in tenant-scope.ts, which
- * is a "use server" module and so cannot export a sync helper).
+ * instead.
  */
 export function assertTenantId(label: string, value: string | null | undefined): string {
   if (!value || value.trim() === "") {

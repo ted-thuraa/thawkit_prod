@@ -28,9 +28,9 @@
  * use). Thawkit's publish model is different: `pages` (and therefore
  * anything a page's layer tree references, including component/style ids)
  * is always the mutable draft, and `funnel_versions.compiledSchema`
- * (funnel-content-schema.ts) is the immutable publish snapshot — captured
- * at publish time by compileFunnelPayload(), which resolves component
- * instances and style stacks into the frozen tree. These rows never need
+ * (funnel-content-schema.ts) is the immutable publish snapshot. The public
+ * renderer's publish step (not built yet) is expected to resolve component
+ * instances and style stacks into that frozen tree. These rows never need
  * their own publish state as a result.
  *
  * Postgres port — see the header of auth-schema.ts for the column-type

@@ -157,8 +157,8 @@ describe.skipIf(!URL)("asset library SQL (real Postgres)", () => {
       await pool.query(`INSERT INTO collection_items (id, collection_id) VALUES ($1,$2)`, [itemId, collectionId]);
       await pool.query(`INSERT INTO collection_item_values (item_id, field_id, value) VALUES ($1,$2,$3)`, [itemId, fieldId, id]);
 
-      await pool.query(`INSERT INTO funnel_version (id, funnel_id, version_number, compiled_schema, is_current) VALUES ($1,$2,1,$3::jsonb,false)`, [`v1_${run}`, `fun_${orgA}`, JSON.stringify({ pages: [{ layers: [{ asset: { id } }] }] })]);
-      await pool.query(`INSERT INTO funnel_version (id, funnel_id, version_number, compiled_schema, is_current) VALUES ($1,$2,2,$3::jsonb,true)`, [`v2_${run}`, `fun_${orgA}`, JSON.stringify({ pages: [{ layers: [{ asset: { id } }] }] })]);
+      await pool.query(`INSERT INTO funnel_versions (id, funnel_id, version_number, compiled_schema, is_current) VALUES ($1,$2,1,$3::jsonb,false)`, [`v1_${run}`, `fun_${orgA}`, JSON.stringify({ pages: [{ layers: [{ asset: { id } }] }] })]);
+      await pool.query(`INSERT INTO funnel_versions (id, funnel_id, version_number, compiled_schema, is_current) VALUES ($1,$2,2,$3::jsonb,true)`, [`v2_${run}`, `fun_${orgA}`, JSON.stringify({ pages: [{ layers: [{ asset: { id } }] }] })]);
 
       const found = await usage.findAssetUsages(orgA, id);
       const kinds = found.map((u) => u.kind).sort();

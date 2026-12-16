@@ -214,14 +214,13 @@ export const relations = defineRelations(schema, (r) => ({
     pages: r.many.page(),
     collections: r.many.collection(),
     globalVariables: r.many.globalVariable(),
-    funnelVersions: r.many.funnelVersions(),
-    //questionCategories: r.many.questionCategories(),
+    funnelVersions: r.many.funnelVersion(),
   },
 
   //── Funnel Version ────────────────────────────────────────────────────────
-  funnelVersions: {
+  funnelVersion: {
     funnel: r.one.funnel({
-      from: r.funnelVersions.funnelId,
+      from: r.funnelVersion.funnelId,
       to: r.funnel.id,
     }),
   },
@@ -290,13 +289,6 @@ export const relations = defineRelations(schema, (r) => ({
     }),
   },
 
-  // ── Question Category ─────────────────────────────────────────────────────
-  // questionCategories: {
-  //   funnel: r.one.funnel({
-  //     from: r.questionCategories.funnelId,
-  //     to: r.funnel.id,
-  //   }),
-  // },
 
   // ── Audience ──────────────────────────────────────────────────────────────
   // Belongs to `campaign`, not `funnel`, despite the column name.

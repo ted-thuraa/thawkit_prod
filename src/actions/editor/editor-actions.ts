@@ -6,7 +6,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 
 import { db } from "@/drizzle/db";
 import {
-  funnelVersions,
+  funnelVersion,
   page as pageTable,
 } from "@/drizzle/schemas/funnel-content-schema";
 import { requireCampaignEditPermission } from "@/lib/auth/require-campaign-permission";
@@ -445,7 +445,7 @@ export async function publishFunnelAction(
       orderBy: { order: "asc" },
     });
 
-    const previousVersions = await db.query.funnelVersions.findMany({
+    const previousVersions = await db.query.funnelVersion.findMany({
       where: { funnelId: funnelRow.id },
     });
     const nextVersionNumber =
@@ -460,11 +460,11 @@ export async function publishFunnelAction(
 
     await db.transaction(async (tx) => {
       await tx
-        .update(funnelVersions)
+        .update(funnelVersion)
         .set({ isCurrent: false })
-        .where(eq(funnelVersions.funnelId, funnelRow.id));
+        .where(eq(funnelVersion.funnelId, funnelRow.id));
 
-      await tx.insert(funnelVersions).values({
+      await tx.insert(funnelVersion).values({
         id: newVersionId,
         funnelId: funnelRow.id,
         versionNumber: nextVersionNumber,
