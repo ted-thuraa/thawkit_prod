@@ -22,10 +22,15 @@ import { toast } from "sonner";
  * questions): an ordered list of scored answer options.
  *
  * Value contract: the stored JSON text (an array of
- * `{ id, title, description?, score, icon?, image?: { asset_id } }`). The
- * editor round-trips it faithfully — existing option ids are preserved, new
- * options get a fresh id — and the server re-validates and canonicalises on
- * save, so this component only has to produce well-formed input.
+ * `{ id, title, description?, score, category_points?, icon?, image?: { asset_id } }`).
+ * The editor round-trips it faithfully — existing option ids are preserved,
+ * new options get a fresh id — and the server re-validates and canonicalises
+ * on save, so this component only has to produce well-formed input.
+ *
+ * Category points: for each category the question is tagged with (`categories`)
+ * an option can override the points it gives in that category. A blank input
+ * means "same as the score". Overrides for categories the question is no
+ * longer tagged with are not shown but are kept, so re-tagging restores them.
  *
  * Reordering uses explicit move up / move down buttons (keyboard- and
  * screen-reader-friendly, no pointer drag required).
@@ -37,8 +42,15 @@ interface OptionRow {
   description: string;
   /** Kept as text while typing ("-", "1.") and converted on emit. */
   score: string;
+  /** Category item id → override text ("" = same as the score). */
+  categoryPoints: Record<string, string>;
   icon: string;
   imageAssetId: string | null;
+}
+
+export interface AnswerOptionCategory {
+  id: string;
+  name: string;
 }
 
 export interface AnswerOptionsEditorProps {
@@ -48,7 +60,14 @@ export interface AnswerOptionsEditorProps {
   disabled?: boolean;
   /** Stable prefix for element ids / aria labels. */
   idPrefix?: string;
+  /**
+   * The categories the question is tagged with, in order. When non-empty,
+   * each option shows a points override per category.
+   */
+  categories?: readonly AnswerOptionCategory[];
 }
+
+const NO_CATEGORIES: readonly AnswerOptionCategory[] = [];
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -67,6 +86,13 @@ export function parseRows(value: string): OptionRow[] {
         typeof o.score === "number" && Number.isFinite(o.score)
           ? String(o.score)
           : "",
+      categoryPoints: isRecord(o.category_points)
+        ? Object.fromEntries(
+            Object.entries(o.category_points)
+              .filter(([, v]) => typeof v === "number" && Number.isFinite(v))
+              .map(([k, v]) => [k, String(v)]),
+          )
+        : {},
       icon: typeof o.icon === "string" ? o.icon : "",
       imageAssetId:
         isRecord(o.image) && typeof o.image.asset_id === "string"
@@ -74,6 +100,19 @@ export function parseRows(value: string): OptionRow[] {
           : null,
     };
   });
+}
+
+/** Override texts → stored map. Blank ⇒ no override; unparseable ⇒ `null` (the validator reports it). */
+function serializeCategoryPoints(
+  texts: Readonly<Record<string, string>>,
+): Record<string, number | null> | null {
+  const out: Record<string, number | null> = {};
+  for (const [categoryId, text] of Object.entries(texts)) {
+    if (text.trim() === "") continue;
+    const n = Number(text);
+    out[categoryId] = Number.isFinite(n) ? n : null;
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 /**
@@ -86,11 +125,13 @@ export function serializeRows(rows: readonly OptionRow[]): string {
   return JSON.stringify(
     rows.map((r) => {
       const score = r.score.trim() === "" ? Number.NaN : Number(r.score);
+      const categoryPoints = serializeCategoryPoints(r.categoryPoints);
       return {
         id: r.id,
         title: r.title,
         ...(r.description.trim() ? { description: r.description } : {}),
         score: Number.isFinite(score) ? score : null,
+        ...(categoryPoints ? { category_points: categoryPoints } : {}),
         ...(r.icon.trim() ? { icon: r.icon } : {}),
         ...(r.imageAssetId ? { image: { asset_id: r.imageAssetId } } : {}),
       };
@@ -114,6 +155,7 @@ export default function AnswerOptionsEditor({
   onChange,
   disabled,
   idPrefix = "answer-options",
+  categories = NO_CATEGORIES,
 }: AnswerOptionsEditorProps) {
   const openFileManager = useEditorStore((s) => s.openFileManager);
   const getAsset = useAssetsStore((s) => s.getAsset);
@@ -151,6 +193,7 @@ export default function AnswerOptionsEditor({
         title: "",
         description: "",
         score: "0",
+        categoryPoints: {},
         icon: "",
         imageAssetId: null,
       },
@@ -232,6 +275,41 @@ export default function AnswerOptionsEditor({
                 maxLength={QUIZ_LIMITS.optionDescriptionMax}
                 onChange={(e) => update(index, { description: e.target.value })}
               />
+
+              {categories.length > 0 && (
+                <fieldset
+                  className="flex flex-col gap-1.5"
+                  data-testid={`${idPrefix}-category-points`}
+                >
+                  <legend className="text-[11px] text-muted-foreground mb-1">
+                    Points by category (blank = same as the score)
+                  </legend>
+                  {categories.map((category) => (
+                    <div key={category.id} className="flex items-center gap-2">
+                      <span className="text-xs truncate flex-1 min-w-0">
+                        {category.name}
+                      </span>
+                      <Input
+                        aria-label={`Option ${n} points for ${category.name}`}
+                        type="number"
+                        step="any"
+                        className="w-20 shrink-0"
+                        placeholder={row.score.trim() || "0"}
+                        value={row.categoryPoints[category.id] ?? ""}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          update(index, {
+                            categoryPoints: {
+                              ...row.categoryPoints,
+                              [category.id]: e.target.value,
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
+                </fieldset>
+              )}
 
               <div className="flex items-center gap-2">
                 {row.imageAssetId ? (

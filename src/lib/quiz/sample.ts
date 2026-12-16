@@ -10,9 +10,13 @@ import {
   MEDIA_TYPE_LABELS,
   QUESTION_TYPES,
   QUESTION_TYPE_LABELS,
+  QUIZ_CATEGORIES_COLLECTION_NAME,
+  QUIZ_CATEGORIES_SAMPLE_ID,
+  QUIZ_CATEGORY_EXCLUDE_KEY,
   QUIZ_COLLECTION_NAME,
   QUIZ_FIELD_KEYS as K,
   QUIZ_SAMPLE_ID,
+  SCORABLE_QUESTION_TYPES,
   TEXT_INPUT_TYPES,
   TEXT_INPUT_TYPE_LABELS,
   TOOLTIP_FORMATS,
@@ -48,6 +52,8 @@ const field = (
 const TYPE_IS = (...types: (typeof QUESTION_TYPES)[number][]) =>
   when(K.questionType, ...types);
 
+const SCORABLE = SCORABLE_QUESTION_TYPES as (typeof QUESTION_TYPES)[number][];
+
 const FIELD_DEFINITIONS: SampleFieldDefinition[] = [
   field({ name: "Description", key: K.description, type: "text", hidden: false }),
   field({
@@ -78,6 +84,24 @@ const FIELD_DEFINITIONS: SampleFieldDefinition[] = [
     type: "answer_options",
     hidden: true,
     showWhen: [TYPE_IS("single_choice", "multiple_choice")],
+  }),
+
+  // Scoring (choice and sliding-scale questions)
+  field({
+    name: "Scoring enabled",
+    key: K.scoringEnabled,
+    type: "boolean",
+    hidden: true,
+    default: "true",
+    showWhen: [TYPE_IS(...SCORABLE)],
+  }),
+  field({
+    name: "Categories",
+    key: K.categories,
+    type: "multi_reference",
+    hidden: true,
+    referencesSample: QUIZ_CATEGORIES_SAMPLE_ID,
+    showWhen: [TYPE_IS(...SCORABLE), when(K.scoringEnabled, "true")],
   }),
 
   // Media
@@ -186,6 +210,7 @@ const ITEMS: SampleCollectionDefinition["items"] = [
       [K.showDescription]: "true",
       [K.questionType]: TYPE.single_choice,
       [K.required]: "true",
+      [K.scoringEnabled]: "true",
       [K.options]: opts([
         { id: "opt_beginner", title: "Beginner", description: "I'm just getting started", score: 1, icon: "🌱" },
         { id: "opt_intermediate", title: "Intermediate", description: "I know the basics", score: 2, icon: "🌿" },
@@ -202,6 +227,7 @@ const ITEMS: SampleCollectionDefinition["items"] = [
       [K.showDescription]: "true",
       [K.questionType]: TYPE.multiple_choice,
       [K.required]: "true",
+      [K.scoringEnabled]: "true",
       [K.options]: opts([
         { id: "opt_audience", title: "Grow my audience", score: 3, icon: "📣" },
         { id: "opt_revenue", title: "Increase revenue", score: 4, icon: "💰" },
@@ -242,6 +268,7 @@ const ITEMS: SampleCollectionDefinition["items"] = [
       [K.showDescription]: "false",
       [K.questionType]: TYPE.sliding_scale,
       [K.required]: "true",
+      [K.scoringEnabled]: "true",
       [K.scoreRangeFrom]: "1",
       [K.scoreRangeTo]: "10",
       [K.startingScore]: "5",
@@ -260,6 +287,7 @@ const ITEMS: SampleCollectionDefinition["items"] = [
       [K.showDescription]: "true",
       [K.questionType]: TYPE.single_choice,
       [K.required]: "true",
+      [K.scoringEnabled]: "true",
       [K.media]: MEDIA_TYPE_LABELS.video,
       [K.mediaVideoUrl]: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
       [K.options]: opts([
@@ -277,4 +305,34 @@ export const QUIZ_SAMPLE: SampleCollectionDefinition = {
   builtInLabels: { name: "Question" },
   customFields: CUSTOM_FIELDS,
   items: ITEMS,
+};
+
+/**
+ * The "Quiz Categories" sample: the categories a quiz scores by (§12). Plain
+ * content fields stay editable; "Exclude from scoring" is LOCKED so scoring
+ * can find it, and doubles as the marker that identifies the collection.
+ */
+export const QUIZ_CATEGORIES_SAMPLE: SampleCollectionDefinition = {
+  id: QUIZ_CATEGORIES_SAMPLE_ID,
+  name: QUIZ_CATEGORIES_COLLECTION_NAME,
+  markerKey: QUIZ_CATEGORY_EXCLUDE_KEY,
+  customFields: [
+    { name: "Description", key: "description", type: "text", fillable: true, hidden: false, order: 5 },
+    { name: "Icon", key: "icon", type: "image", fillable: true, hidden: false, order: 6 },
+    {
+      name: "Exclude from scoring",
+      key: QUIZ_CATEGORY_EXCLUDE_KEY,
+      type: "boolean",
+      fillable: true,
+      hidden: false,
+      locked: true,
+      default: "false",
+      order: 7,
+    },
+  ],
+  items: [
+    { values: { name: "About you", slug: "about-you" } },
+    { values: { name: "Your goals", slug: "your-goals" } },
+    { values: { name: "Your current challenges", slug: "your-current-challenges" } },
+  ],
 };

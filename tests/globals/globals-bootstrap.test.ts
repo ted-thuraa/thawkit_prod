@@ -119,6 +119,7 @@ const payload = (globals: BootstrapSection<GlobalVariable[]>): EditorBootstrapCo
     assets: { status: "error", error: "skipped in test" },
     collections: { status: "error", error: "skipped in test" },
     globals,
+    scoreTiers: [],
     generatedAt: "2026-01-01T00:00:00.000Z",
   }) as unknown as EditorBootstrapContext;
 

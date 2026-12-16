@@ -21,7 +21,9 @@ import {
  *    where a non-null key means "locked built-in";
  *  - `default` and `data` are persisted as given;
  *  - `showWhen` is authored with sibling field KEYS and resolved here to field
- *    IDS (which only exist once ids are assigned).
+ *    IDS (which only exist once ids are assigned);
+ *  - reference fields name the sample they point at (`referencesSample`); the
+ *    caller resolves it to a collection id when inserting.
  *
  * Throws on a malformed definition (a programming error caught by tests).
  */
@@ -39,6 +41,8 @@ export interface PlannedSampleField {
   order: number;
   defaultValue: string | null;
   data: CollectionFieldData;
+  /** Reference fields: the sample whose collection it points at (resolved at insert). */
+  referencesSample: string | null;
 }
 
 export function buildSampleFieldPlan(
@@ -62,6 +66,7 @@ export function buildSampleFieldPlan(
       order: 0,
       defaultValue: null,
       data: {},
+      referencesSample: null,
     });
   }
 
@@ -80,6 +85,12 @@ export function buildSampleFieldPlan(
       }
       customKeys.add(f.key);
     }
+    const isReference = f.type === "reference" || f.type === "multi_reference";
+    if (isReference !== Boolean(f.referencesSample)) {
+      throw new Error(
+        `Sample "${sample.id}": field "${f.name}" — only reference fields (and every one of them) need referencesSample.`,
+      );
+    }
     const row: PlannedSampleField = {
       id: newId(),
       name: f.name,
@@ -91,6 +102,7 @@ export function buildSampleFieldPlan(
       order: 0,
       defaultValue: f.default ?? null,
       data: f.data ? structuredClone(f.data) : {},
+      referencesSample: f.referencesSample ?? null,
     };
     planned.push(row);
     customPlanned.push({ def: f, row });
@@ -108,7 +120,12 @@ export function buildSampleFieldPlan(
       order: 0,
       defaultValue: null,
       data: {},
+      referencesSample: null,
     });
+  }
+
+  if (sample.markerKey && !planned.some((p) => p.persistKey === sample.markerKey)) {
+    throw new Error(`Sample "${sample.id}": marker "${sample.markerKey}" must be a locked field.`);
   }
 
   planned.forEach((p, i) => {

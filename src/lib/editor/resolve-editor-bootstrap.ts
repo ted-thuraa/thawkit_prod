@@ -35,6 +35,8 @@ import {
 } from "@/lib/editor/bootstrap/load-assets";
 import { loadCollectionsBootstrap } from "@/lib/editor/bootstrap/load-collections";
 import { loadGlobalsBootstrap } from "@/lib/editor/bootstrap/load-globals";
+import { scoreTiersFromRow } from "@/lib/editor/write/score-tier-mutations";
+import type { ScoreTier } from "@/lib/scoring";
 import type {
   AssetsBootstrapData,
   BootstrapSection,
@@ -83,6 +85,12 @@ export interface EditorBootstrapContext {
    * (and the Globals manager retries on open) but never blocks page editing.
    */
   globals: BootstrapSection<GlobalVariable[]>;
+  /**
+   * The funnel's score tiers, validated and normalized. Read from the funnel
+   * row already loaded above (no extra query); an unreadable stored value
+   * arrives as the defaults and is logged.
+   */
+  scoreTiers: ScoreTier[];
   /** ISO timestamp of when the server assembled this payload. */
   generatedAt: string;
 }
@@ -271,6 +279,7 @@ export const resolveEditorBootstrap = cache(
       assets,
       collections,
       globals,
+      scoreTiers: scoreTiersFromRow(funnelRow.scoreTiers, logContext),
       generatedAt: new Date().toISOString(),
     };
   },

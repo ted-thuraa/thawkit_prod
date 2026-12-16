@@ -26,6 +26,7 @@ import {
 import type { ActionResult, CampaignDTO } from "@/types/workspace";
 import { nanoid } from "nanoid";
 import { seedDefaultPagesForFunnel } from "./seedFunnelPage";
+import { createDefaultScoreTiers } from "@/lib/scoring/score-tier-defaults";
 //import { seedDefaultPagesForFunnel } from "./seedFunnelPage";
 
 const WORKSPACE_DASHBOARD_PATH = "/workspace";
@@ -109,6 +110,9 @@ export async function createCampaign(
         campaignId,
         name,
         status: "draft",
+        // Low 0–39 / Medium 40–79 / High 80–100. The column has the same DB
+        // default; writing it explicitly keeps the invariant visible here.
+        scoreTiers: createDefaultScoreTiers(),
         createdAt: now,
         updatedAt: now,
       });

@@ -91,6 +91,7 @@ import {
   type QuizIssue,
 } from "@/lib/quiz";
 import GlobalsManager from "./globalsManager";
+import QuizScoringSetupBanner from "./QuizScoringSetupBanner";
 
 interface CmsContentEditorProps {
   campaignId: string;
@@ -1735,6 +1736,15 @@ const CmsContentEditor = React.memo(function CmsContentEditor({
           </Button>
         </div>
       </div>
+
+      {selectedCollectionId &&
+        quizSchema &&
+        !quizSchema.fieldIdByRole.categories && (
+          <QuizScoringSetupBanner
+            key={selectedCollectionId}
+            quizCollectionId={selectedCollectionId}
+          />
+        )}
 
       {/* Items Content */}
       <div className="flex-1 overflow-auto flex flex-col min-w-0">

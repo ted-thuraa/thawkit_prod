@@ -41,9 +41,38 @@ describe("normalizeQuizQuestion", () => {
     });
     if (r.question.type !== "single_choice") throw new Error("type");
     expect(r.question.options).toEqual([
-      { id: "opt_aaa", title: "A", description: "first", score: 1, icon: "🙂", image: { assetId: ASSET_A, url: "https://cdn/a.png" } },
-      { id: "opt_bbb", title: "B", description: null, score: -2.5, icon: null, image: null },
+      { id: "opt_aaa", title: "A", description: "first", score: 1, categoryPoints: {}, icon: "🙂", image: { assetId: ASSET_A, url: "https://cdn/a.png" } },
+      { id: "opt_bbb", title: "B", description: null, score: -2.5, categoryPoints: {}, icon: null, image: null },
     ]);
+  });
+
+  it("scoring: on by default for scorable types, carries categories and per-category points", () => {
+    const CAT_A = "55555555-5555-4555-8555-555555555555";
+    const CAT_B = "66666666-6666-4666-8666-666666666666";
+    const options = JSON.stringify([
+      { id: "opt_aaa", title: "A", score: 1, category_points: { [CAT_A]: 4 } },
+      { id: "opt_bbb", title: "B", score: 0 },
+    ]);
+    const r = normalizeQuizQuestion(
+      byRole({ title: "Pick", questionType: "Single choice", options, categories: JSON.stringify([CAT_A, CAT_B, CAT_A]) }),
+      schema,
+    );
+    expect(r.ok && r.question).toMatchObject({ scored: true, categoryIds: [CAT_A, CAT_B] });
+    if (r.ok && r.question.type === "single_choice") {
+      expect(r.question.options[0].categoryPoints).toEqual({ [CAT_A]: 4 });
+    }
+
+    const off = normalizeQuizQuestion(byRole({ title: "Pick", questionType: "Single choice", options, scoringEnabled: "false" }), schema);
+    expect(off.ok && off.question.scored).toBe(false);
+  });
+
+  it("text and numeric questions are never scored and ignore leftover categories", () => {
+    const CAT = "55555555-5555-4555-8555-555555555555";
+    const t = normalizeQuizQuestion(
+      byRole({ title: "T", questionType: "Text", scoringEnabled: "true", categories: JSON.stringify([CAT]) }),
+      schema,
+    );
+    expect(t.ok && t.question).toMatchObject({ scored: false, categoryIds: [] });
   });
 
   it("multiple choice: allowMultiple=true derived from the type", () => {

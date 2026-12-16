@@ -1,0 +1,2 @@
+ALTER TABLE "funnels" ADD COLUMN "score_tiers" jsonb DEFAULT '[{"id":"tier_low","label":"Low","color":"#dc2626","from":0,"to":39},{"id":"tier_medium","label":"Medium","color":"#f97316","from":40,"to":79},{"id":"tier_high","label":"High","color":"#22c55e","from":80,"to":100}]' NOT NULL;--> statement-breakpoint
+ALTER TABLE "funnels" ADD CONSTRAINT "funnels_score_tiers_check" CHECK (CASE WHEN jsonb_typeof("score_tiers") = 'array' THEN jsonb_array_length("score_tiers") BETWEEN 1 AND 10 ELSE false END);

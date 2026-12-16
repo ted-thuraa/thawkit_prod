@@ -66,6 +66,7 @@ function toOption(option: StoredAnswerOption, assets?: QuizAssetLookup): QuizOpt
     title: option.title,
     description: option.description ?? null,
     score: option.score,
+    categoryPoints: { ...(option.category_points ?? {}) },
     icon: option.icon ?? null,
     image: option.image
       ? {
@@ -93,6 +94,8 @@ export function normalizeQuizQuestion(
     showDescription: value.showDescription,
     required: value.required,
     media: toMedia(value.media, assets),
+    scored: value.scored,
+    categoryIds: value.categoryIds,
   };
   const c = value.config;
 

@@ -1,6 +1,7 @@
 // path: src/lib/editor/editor-collection-write-api.ts
 
 import {
+  addQuizScoringFieldsAction,
   createCollectionAction,
   createFieldAction,
   createItemAction,
@@ -58,6 +59,14 @@ export const collectionsWriteApi = {
 
   getUsage: (collectionId: string) =>
     callEditorAction((c) => getCollectionUsageAction(c, collectionId)),
+
+  addQuizScoringFields: (
+    quizCollectionId: string,
+    categoriesCollectionId: string | null,
+  ) =>
+    callEditorAction((c) =>
+      addQuizScoringFieldsAction(c, quizCollectionId, { categoriesCollectionId }),
+    ),
 
   // Fields
   createField: (

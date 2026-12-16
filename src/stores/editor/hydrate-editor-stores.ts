@@ -13,6 +13,7 @@ import { useEditorStore } from "./useEditorStore";
 import { useGlobalsStore } from "./useGlobalsStore";
 import { useLayerStylesStore } from "./useLayerStylesStore";
 import { usePagesStore } from "./usePagesStore";
+import { useScoreTiersStore } from "./useScoreTiersStore";
 
 /**
  * The single entry point that turns a server bootstrap payload into editor
@@ -48,6 +49,8 @@ export function hydrateEditorStores(bootstrap: EditorBootstrapContext): void {
   // Global variables are funnel-scoped: never carry the previous campaign's
   // values (or an in-flight request for them) into the next one.
   useGlobalsStore.getState().reset();
+  // Score tiers (and any unsaved tier edits) belong to the previous funnel.
+  useScoreTiersStore.getState().reset();
   // Cached layer-level CMS data derived from the previous campaign's collections.
   useCollectionLayerStore.getState().clearAllLayerData();
 
@@ -60,6 +63,8 @@ export function hydrateEditorStores(bootstrap: EditorBootstrapContext): void {
   // campaign's drafts and pending saves.
   useLayerStylesStore.getState().hydrateFromBootstrap(bootstrap.layerStyles);
   useComponentsStore.getState().hydrateFromBootstrap(bootstrap.components);
+  // Comes from the funnel row itself, so it can't fail independently.
+  useScoreTiersStore.getState().hydrateFromBootstrap(bootstrap.scoreTiers);
 
   // 3 ── optional sections (a failed section is recorded, never thrown)
   const sectionErrors: Partial<Record<BootstrapSectionName, string>> = {};

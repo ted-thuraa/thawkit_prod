@@ -66,6 +66,20 @@ export function isChoiceType(type: QuizQuestionType): boolean {
   return CHOICE_QUESTION_TYPES.includes(type);
 }
 
+/**
+ * Question types that can contribute points (product overview §9). Text and
+ * numeric answers are never scored.
+ */
+export const SCORABLE_QUESTION_TYPES: readonly QuizQuestionType[] = [
+  "single_choice",
+  "multiple_choice",
+  "sliding_scale",
+];
+
+export function isScorableType(type: QuizQuestionType): boolean {
+  return SCORABLE_QUESTION_TYPES.includes(type);
+}
+
 // ─── Field keys (locked, stable machine identity) ───────────────────────────
 
 /** Role → CMS field `key`. `title` is the built-in `name` field. */
@@ -94,6 +108,10 @@ export const QUIZ_FIELD_KEYS = {
   rightLabel: "right_label",
   showScoreTooltip: "show_score_tooltip",
   scoreTooltipFormat: "score_tooltip_format",
+  /** Boolean: whether a scorable question adds points (default on). */
+  scoringEnabled: "scoring_enabled",
+  /** Multi-reference → the quiz's categories collection (§12). */
+  categories: "categories",
 } as const;
 
 export type QuizFieldRole = keyof typeof QUIZ_FIELD_KEYS;
@@ -117,6 +135,7 @@ export const QUIZ_DEFAULTS = {
   allowDecimals: false,
   showScoreTooltip: false,
   scoreTooltipFormat: "actual" as QuizTooltipFormat,
+  scoringEnabled: true,
 } as const;
 
 // ─── Limits ──────────────────────────────────────────────────────────────────
@@ -131,8 +150,10 @@ export const QUIZ_LIMITS = {
   optionIconMax: 16,
   optionsMin: 2,
   optionsMax: 50,
-  /** |score| bound: permissive on purpose (scoring rules are not final). */
+  /** |score| bound, also for per-category points. */
   scoreAbsMax: 1_000_000,
+  /** Categories one question can be tagged with (and per-option overrides). */
+  categoriesMax: 50,
   characterLimitMax: 10_000,
   numericAbsMax: 1e12,
   scaleAbsMax: 1_000_000,
@@ -141,6 +162,16 @@ export const QUIZ_LIMITS = {
 } as const;
 
 // ─── Answer option ids ───────────────────────────────────────────────────────
+
+// ─── Quiz categories collection ──────────────────────────────────────────────
+// Categories are items of an ordinary CMS collection (the "Quiz Categories"
+// sample). A quiz finds it through its locked `categories` reference field;
+// this locked boolean on the categories collection marks a category whose
+// points never count (product overview §14, "excluded category").
+
+export const QUIZ_CATEGORIES_SAMPLE_ID = "quiz categories";
+export const QUIZ_CATEGORIES_COLLECTION_NAME = "Quiz Categories";
+export const QUIZ_CATEGORY_EXCLUDE_KEY = "exclude_from_scoring";
 
 export const OPTION_ID_PREFIX = "opt_";
 /** `opt_` + 3–32 URL-safe characters. */

@@ -26,7 +26,11 @@ import {
   getCollectionFieldUsage,
   getCollectionUsage,
 } from "@/lib/collection-usage-utils";
-import { getSampleCollectionById } from "@/lib/sample-collections";
+import {
+  getSampleCollectionById,
+  type SampleCollectionDefinition,
+} from "@/lib/sample-collections";
+import { QUIZ_CATEGORIES_SAMPLE } from "@/lib/quiz/sample";
 import { buildSampleFieldPlan } from "./sample-fields";
 import {
   isValidAssetForField,
@@ -34,6 +38,9 @@ import {
 } from "@/lib/collection-field-utils";
 import { loadAssetsByIds } from "@/lib/editor/bootstrap/load-assets";
 import {
+  QUIZ_CATEGORY_EXCLUDE_KEY,
+  QUIZ_FIELD_KEYS,
+  SCORABLE_QUESTION_TYPES,
   canonicalizeAnswerOptions,
   interpretQuizRaw,
   parseAnswerOptionsJson,
@@ -706,7 +713,12 @@ async function prepareValues(
 ): Promise<PreparedValue[]> {
   const byId = new Map(fields.map((f) => [f.id, f]));
   const prepared: PreparedValue[] = [];
-  const refChecks: Array<{ field: CollectionFieldRow; ids: string[] }> = [];
+  const refChecks: Array<{
+    field: CollectionFieldRow;
+    ids: string[];
+    /** Multi-references: index in `prepared`, to drop ids of deleted items. */
+    preparedIndex?: number;
+  }> = [];
 
   for (const [fieldId, raw] of Object.entries(input)) {
     const field = byId.get(fieldId);
@@ -735,17 +747,22 @@ async function prepareValues(
       } else if (field.type === "reference") {
         refChecks.push({ field, ids: [value] });
       } else if (field.type === "multi_reference") {
-        const ids = parseMultiReferenceValue(value);
+        const ids = [...new Set(parseMultiReferenceValue(value))];
         value = ids.length ? JSON.stringify(ids) : null;
-        if (ids.length) refChecks.push({ field, ids });
+        if (ids.length) {
+          refChecks.push({ field, ids, preparedIndex: prepared.length });
+        }
       }
     }
     prepared.push({ fieldId, value });
   }
 
   // Reference integrity: every referenced item must exist in the field's
-  // target collection (draft, live).
-  for (const { field, ids } of refChecks) {
+  // target collection (draft, live). A multi-reference drops ids of items
+  // deleted since (deleting an item doesn't rewrite the values that point at
+  // it, so the item editor can send stale ids back); a single reference to a
+  // missing item is refused.
+  for (const { field, ids, preparedIndex } of refChecks) {
     const target = field.referenceCollectionId;
     const unique = [...new Set(ids)];
     if (!target || unique.some((id) => !isUuid(id))) {
@@ -762,7 +779,14 @@ async function prepareValues(
           isNull(collectionItem.deletedAt),
         ),
       );
-    if (found.length !== unique.length) {
+    if (preparedIndex !== undefined) {
+      const live = new Set(found.map((r) => r.id));
+      const kept = unique.filter((id) => live.has(id));
+      prepared[preparedIndex] = {
+        fieldId: field.id,
+        value: kept.length ? JSON.stringify(kept) : null,
+      };
+    } else if (found.length !== unique.length) {
       throw new ValidationError(`${field.name}: referenced item not found.`);
     }
   }
@@ -1174,9 +1198,192 @@ export async function reorderItems(
 
 // ─── Samples ────────────────────────────────────────────────────────────────
 
+export type SampleCollectionData = CollectionWithFields & {
+  items: CollectionItemWithValues[];
+};
+
+export interface CreateSampleCollectionResult extends SampleCollectionData {
+  /**
+   * Collections created alongside, because a reference field of the sample
+   * needed one (e.g. the Quiz sample creates "Quiz Categories" when the funnel
+   * has none). Empty in the common case.
+   */
+  related: SampleCollectionData[];
+}
+
+/**
+ * The funnel's existing collection made from `sample`, found by the sample's
+ * locked marker field (oldest first). Null when the sample has no marker or
+ * the funnel has no such collection.
+ */
+async function findSampleCollection(
+  tx: Tx,
+  funnelId: string,
+  sample: SampleCollectionDefinition,
+): Promise<string | null> {
+  if (!sample.markerKey) return null;
+  const [row] = await tx
+    .select({ id: collection.id })
+    .from(collection)
+    .innerJoin(
+      collectionField,
+      and(
+        eq(collectionField.collectionId, collection.id),
+        eq(collectionField.isPublished, collection.isPublished),
+      ),
+    )
+    .where(
+      and(
+        eq(collection.funnelId, funnelId),
+        eq(collection.isPublished, DRAFT),
+        isNull(collection.deletedAt),
+        eq(collectionField.key, sample.markerKey),
+        isNull(collectionField.deletedAt),
+      ),
+    )
+    .orderBy(asc(collection.order), asc(collection.createdAt))
+    .limit(1);
+  return row?.id ?? null;
+}
+
+/**
+ * Inserts one sample collection (built-ins + custom fields + items). Reference
+ * fields point at the funnel's existing collection of the referenced sample,
+ * or at one created here first (pushed onto `related`).
+ */
+async function insertSampleCollection(
+  tx: Tx,
+  scope: CampaignScope,
+  sample: SampleCollectionDefinition,
+  related: SampleCollectionData[],
+  visiting: ReadonlySet<string> = new Set(),
+): Promise<SampleCollectionData> {
+  if (visiting.has(sample.id)) {
+    throw new Error(`Sample "${sample.id}" references itself.`);
+  }
+
+  // Field plan: built-ins → sample custom fields → built-ins. Field ids are
+  // generated here (not by the DB) so `showWhen` can reference sibling ids.
+  const plan = buildSampleFieldPlan(sample, randomUUID);
+
+  // Resolve reference targets BEFORE creating this collection, so a
+  // collection created for them sits above it in the sidebar.
+  const targetBySample = new Map<string, string>();
+  for (const f of plan) {
+    if (!f.referencesSample || targetBySample.has(f.referencesSample)) continue;
+    const target = getSampleCollectionById(f.referencesSample);
+    if (!target) throw new Error(`Unknown sample "${f.referencesSample}".`);
+    let targetId = await findSampleCollection(tx, scope.funnelId, target);
+    if (!targetId) {
+      const made = await insertSampleCollection(
+        tx,
+        scope,
+        target,
+        related,
+        new Set([...visiting, sample.id]),
+      );
+      related.push(made);
+      targetId = made.collection.id;
+    }
+    targetBySample.set(f.referencesSample, targetId);
+  }
+
+  const existing = await tx
+    .select({ name: collection.name })
+    .from(collection)
+    .where(
+      and(
+        eq(collection.funnelId, scope.funnelId),
+        eq(collection.isPublished, DRAFT),
+        isNull(collection.deletedAt),
+      ),
+    );
+  const name = uniqueName(sample.name, existing.map((c) => c.name));
+  const order = await nextCollectionOrder(tx, scope.funnelId);
+
+  const [created] = await tx
+    .insert(collection)
+    .values({ funnelId: scope.funnelId, name, order, isPublished: DRAFT })
+    .returning();
+
+  const fieldRows = await tx
+    .insert(collectionField)
+    .values(
+      plan.map((f) => ({
+        id: f.id,
+        collectionId: created.id,
+        name: f.name,
+        key: f.persistKey,
+        type: f.type,
+        defaultValue: f.defaultValue,
+        fillable: f.fillable,
+        hidden: f.hidden,
+        order: f.order,
+        data: f.data,
+        referenceCollectionId: f.referencesSample
+          ? (targetBySample.get(f.referencesSample) ?? null)
+          : null,
+        isPublished: DRAFT,
+      })),
+    )
+    .returning();
+  const fieldIdByKey = new Map<string, string>();
+  for (const f of plan) if (f.lookupKey) fieldIdByKey.set(f.lookupKey, f.id);
+
+  const itemRows = sample.items.length
+    ? await tx
+        .insert(collectionItem)
+        .values(
+          sample.items.map((_, i) => ({
+            collectionId: created.id,
+            manualOrder: i + 1,
+            isPublished: DRAFT,
+          })),
+        )
+        .returning()
+    : [];
+  const orderedItems = [...itemRows].sort((a, b) => a.manualOrder - b.manualOrder);
+
+  const nowIso = new Date().toISOString();
+  const valueRows: Array<typeof collectionItemValue.$inferInsert> = [];
+  orderedItems.forEach((item, i) => {
+    const def = sample.items[i];
+    const values: Record<string, string> = {
+      ...def.values,
+      id: String(i + 1),
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    for (const [key, value] of Object.entries(values)) {
+      const fieldId = fieldIdByKey.get(key);
+      if (fieldId && value !== "") {
+        valueRows.push({ itemId: item.id, fieldId, value, isPublished: DRAFT });
+      }
+    }
+  });
+  if (valueRows.length > 0) await tx.insert(collectionItemValue).values(valueRows);
+
+  const items: CollectionItemWithValues[] = [];
+  for (const item of orderedItems) {
+    items.push(collectionItemFromRow(item, await readItemValues(tx, item.id)));
+  }
+
+  return {
+    collection: collectionFromRow(created, {
+      draftItemsCount: items.length,
+      hasPublishedVersion: false,
+    }),
+    fields: [...fieldRows]
+      .sort((a, b) => a.order - b.order)
+      .map(collectionFieldFromRow),
+    items,
+  };
+}
+
 /**
  * Creates a collection from a predefined template: built-ins + the sample's
- * custom fields + its items, all in one transaction.
+ * custom fields + its items, all in one transaction (together with any
+ * collection a reference field of the sample needs — see `related`).
  *
  * Sample IMAGES are not created: the template references bundled image files
  * (Ycode ships them in `storage/collections/` and uploads them to Supabase
@@ -1186,100 +1393,205 @@ export async function reorderItems(
 export async function createSampleCollection(
   scope: CampaignScope,
   sampleId: string,
-): Promise<CollectionWithFields & { items: CollectionItemWithValues[] }> {
+): Promise<CreateSampleCollectionResult> {
   const sample = getSampleCollectionById(sampleId);
   if (!sample) throw new NotFoundError("Sample collection not found.", { sampleId });
 
   return db.transaction(async (tx) => {
-    const existing = await tx
-      .select({ name: collection.name })
-      .from(collection)
+    const related: SampleCollectionData[] = [];
+    const main = await insertSampleCollection(tx, scope, sample, related);
+    return { ...main, related };
+  });
+}
+
+// ─── Quiz scoring setup ─────────────────────────────────────────────────────
+
+/**
+ * Inserts a LOCKED custom field after the last custom field (before the
+ * trailing built-ins), like `createField` places user fields.
+ */
+async function insertLockedField(
+  tx: Tx,
+  collectionId: string,
+  def: {
+    name: string;
+    key: string;
+    type: CollectionField["type"];
+    defaultValue?: string | null;
+    hidden: boolean;
+    data?: CollectionFieldData;
+    referenceCollectionId?: string | null;
+  },
+): Promise<CollectionFieldRow> {
+  const fields = await liveFields(tx, collectionId);
+  const trailing = fields.find((f) => f.key === "created_at");
+  const maxOrder = fields.reduce((m, f) => Math.max(m, f.order), -1);
+  const insertAt = trailing ? trailing.order : maxOrder + 1;
+  if (trailing) {
+    await tx
+      .update(collectionField)
+      .set({ order: sql`${collectionField.order} + 1`, updatedAt: new Date() })
       .where(
         and(
-          eq(collection.funnelId, scope.funnelId),
-          eq(collection.isPublished, DRAFT),
-          isNull(collection.deletedAt),
+          eq(collectionField.collectionId, collectionId),
+          eq(collectionField.isPublished, DRAFT),
+          isNull(collectionField.deletedAt),
+          sql`${collectionField.order} >= ${insertAt}`,
         ),
       );
-    const name = uniqueName(sample.name, existing.map((c) => c.name));
-    const order = await nextCollectionOrder(tx, scope.funnelId);
+  }
+  const [row] = await tx
+    .insert(collectionField)
+    .values({
+      collectionId,
+      name: def.name,
+      key: def.key,
+      type: def.type,
+      defaultValue: def.defaultValue ?? null,
+      fillable: true,
+      hidden: def.hidden,
+      order: insertAt,
+      referenceCollectionId: def.referenceCollectionId ?? null,
+      data: def.data ?? {},
+      isPublished: DRAFT,
+    })
+    .returning();
+  return row;
+}
 
-    const [created] = await tx
-      .insert(collection)
-      .values({ funnelId: scope.funnelId, name, order, isPublished: DRAFT })
-      .returning();
+export interface QuizScoringSetupResult {
+  /** The new field lists of every collection that gained fields. */
+  fields: Record<string, CollectionField[]>;
+  /** The categories collection created for the quiz, when none was chosen or found. */
+  createdCollection: SampleCollectionData | null;
+}
 
-    // Field plan: built-ins → sample custom fields → built-ins. Field ids are
-    // generated here (not by the DB) so `showWhen` can reference sibling ids.
-    const plan = buildSampleFieldPlan(sample, randomUUID);
-    const fieldRows = await tx
-      .insert(collectionField)
-      .values(
-        plan.map((f) => ({
-          id: f.id,
-          collectionId: created.id,
-          name: f.name,
-          key: f.persistKey,
-          type: f.type,
-          defaultValue: f.defaultValue,
-          fillable: f.fillable,
-          hidden: f.hidden,
-          order: f.order,
-          data: f.data,
-          isPublished: DRAFT,
-        })),
-      )
-      .returning();
-    const fieldIdByKey = new Map<string, string>();
-    for (const f of plan) if (f.lookupKey) fieldIdByKey.set(f.lookupKey, f.id);
+/**
+ * Adds the scoring fields to a Quiz collection created before scoring existed:
+ *  - "Scoring enabled" (locked boolean, default on). Existing questions are
+ *    backfilled with "true" so they keep counting — an empty boolean would
+ *    read as "off" in the item editor and be saved that way;
+ *  - "Categories" (locked multi-reference) pointing at `categoriesCollectionId`,
+ *    else the funnel's Quiz Categories collection, else a new one;
+ *  - "Exclude from scoring" (locked boolean) on that categories collection,
+ *    when it doesn't have it yet.
+ * Whatever already exists is kept; calling it on a set-up quiz is refused.
+ */
+export async function addQuizScoringFields(
+  scope: CampaignScope,
+  quizCollectionId: string,
+  input: { categoriesCollectionId?: string | null },
+): Promise<QuizScoringSetupResult> {
+  await requireCollectionInFunnel(scope.funnelId, quizCollectionId);
+  const chosenId = input.categoriesCollectionId ?? null;
+  if (chosenId) {
+    if (chosenId === quizCollectionId) {
+      throw new ValidationError("A quiz can't use itself as its categories.");
+    }
+    try {
+      await requireCollectionInFunnel(scope.funnelId, chosenId);
+    } catch {
+      throw new ValidationError("Categories collection not found.");
+    }
+  }
 
-    const itemRows = sample.items.length
-      ? await tx
-          .insert(collectionItem)
-          .values(
-            sample.items.map((_, i) => ({
-              collectionId: created.id,
-              manualOrder: i + 1,
-              isPublished: DRAFT,
-            })),
-          )
-          .returning()
-      : [];
-    const orderedItems = [...itemRows].sort((a, b) => a.manualOrder - b.manualOrder);
+  return db.transaction(async (tx) => {
+    const quizFields = await liveFields(tx, quizCollectionId);
+    const schema = resolveQuizSchema(quizFields);
+    if (!schema) throw new ValidationError("This collection isn't a quiz.");
 
-    const nowIso = new Date().toISOString();
-    const valueRows: Array<typeof collectionItemValue.$inferInsert> = [];
-    orderedItems.forEach((item, i) => {
-      const def = sample.items[i];
-      const values: Record<string, string> = {
-        ...def.values,
-        id: String(i + 1),
-        created_at: nowIso,
-        updated_at: nowIso,
-      };
-      for (const [key, value] of Object.entries(values)) {
-        const fieldId = fieldIdByKey.get(key);
-        if (fieldId && value !== "") {
-          valueRows.push({ itemId: item.id, fieldId, value, isPublished: DRAFT });
-        }
-      }
-    });
-    if (valueRows.length > 0) await tx.insert(collectionItemValue).values(valueRows);
-
-    const items: CollectionItemWithValues[] = [];
-    for (const item of orderedItems) {
-      items.push(collectionItemFromRow(item, await readItemValues(tx, item.id)));
+    const K = QUIZ_FIELD_KEYS;
+    const scoringField = quizFields.find((f) => f.key === K.scoringEnabled);
+    const categoriesField = quizFields.find((f) => f.key === K.categories);
+    if (scoringField && categoriesField) {
+      throw new ValidationError("Scoring is already set up for this quiz.");
     }
 
-    return {
-      collection: collectionFromRow(created, {
-        draftItemsCount: items.length,
-        hasPublishedVersion: false,
-      }),
-      fields: [...fieldRows]
-        .sort((a, b) => a.order - b.order)
-        .map(collectionFieldFromRow),
-      items,
-    };
+    const typeFieldId = schema.fieldIdByRole.questionType!;
+    const scorable = { fieldId: typeFieldId, equals: [...SCORABLE_QUESTION_TYPES] };
+    const changed = new Set<string>([quizCollectionId]);
+    let createdCollection: SampleCollectionData | null = null;
+
+    let scoringFieldId = scoringField?.id ?? null;
+    if (!scoringFieldId) {
+      const row = await insertLockedField(tx, quizCollectionId, {
+        name: "Scoring enabled",
+        key: K.scoringEnabled,
+        type: "boolean",
+        defaultValue: "true",
+        hidden: true,
+        data: { showWhen: [scorable] },
+      });
+      scoringFieldId = row.id;
+      const items = await tx
+        .select({ id: collectionItem.id })
+        .from(collectionItem)
+        .where(
+          and(
+            eq(collectionItem.collectionId, quizCollectionId),
+            eq(collectionItem.isPublished, DRAFT),
+            isNull(collectionItem.deletedAt),
+          ),
+        );
+      if (items.length > 0) {
+        await tx.insert(collectionItemValue).values(
+          items.map((item) => ({
+            itemId: item.id,
+            fieldId: row.id,
+            value: "true",
+            isPublished: DRAFT,
+          })),
+        );
+      }
+    }
+
+    if (!categoriesField) {
+      let targetId = chosenId;
+      if (!targetId) {
+        targetId = await findSampleCollection(tx, scope.funnelId, QUIZ_CATEGORIES_SAMPLE);
+      }
+      if (!targetId) {
+        createdCollection = await insertSampleCollection(
+          tx,
+          scope,
+          QUIZ_CATEGORIES_SAMPLE,
+          [],
+        );
+        targetId = createdCollection.collection.id;
+      }
+
+      const targetFields = await liveFields(tx, targetId);
+      if (!targetFields.some((f) => f.key === QUIZ_CATEGORY_EXCLUDE_KEY)) {
+        await insertLockedField(tx, targetId, {
+          name: "Exclude from scoring",
+          key: QUIZ_CATEGORY_EXCLUDE_KEY,
+          type: "boolean",
+          defaultValue: "false",
+          hidden: false,
+        });
+        changed.add(targetId);
+      }
+
+      await insertLockedField(tx, quizCollectionId, {
+        name: "Categories",
+        key: K.categories,
+        type: "multi_reference",
+        hidden: true,
+        referenceCollectionId: targetId,
+        data: {
+          showWhen: [scorable, { fieldId: scoringFieldId, equals: ["true"] }],
+        },
+      });
+    }
+
+    const fields: Record<string, CollectionField[]> = {};
+    for (const id of changed) {
+      fields[id] = (await liveFields(tx, id)).map(collectionFieldFromRow);
+    }
+    if (createdCollection) {
+      // Its own field list already includes the exclude field (from the sample).
+      fields[createdCollection.collection.id] = createdCollection.fields;
+    }
+    return { fields, createdCollection };
   });
 }

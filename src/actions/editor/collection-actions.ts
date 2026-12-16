@@ -8,6 +8,7 @@ import { requireCampaignScope } from "@/lib/editor/read/guards";
 import { requireCollectionInFunnel } from "@/lib/editor/read/guards";
 import type { ActionResult } from "@/lib/editor/read/types";
 import {
+  addQuizScoringFields,
   createCollection,
   createField,
   createItem,
@@ -24,6 +25,8 @@ import {
   updateField,
   updateItem,
   type CollectionWithFields,
+  type CreateSampleCollectionResult,
+  type QuizScoringSetupResult,
 } from "@/lib/editor/write/collection-mutations";
 import {
   createCollectionSchema,
@@ -93,15 +96,36 @@ export async function createCollectionAction(
 export async function createSampleCollectionAction(
   campaignId: string,
   sampleId: string,
-): Promise<
-  ActionResult<CollectionWithFields & { items: CollectionItemWithValues[] }>
-> {
+): Promise<ActionResult<CreateSampleCollectionResult>> {
   try {
     const scope = await authorize(campaignId);
     const data = await createSampleCollection(scope, sampleIdSchema.parse(sampleId));
     return { success: true, data };
   } catch (error) {
     return toErrorResult(error, "Failed to create the sample collection.");
+  }
+}
+
+const quizScoringSetupSchema = z
+  .object({ categoriesCollectionId: uuidSchema.nullable().optional() })
+  .strict();
+
+/** Adds the scoring fields (Scoring enabled, Categories) to an older Quiz collection. */
+export async function addQuizScoringFieldsAction(
+  campaignId: string,
+  quizCollectionId: string,
+  input: unknown,
+): Promise<ActionResult<QuizScoringSetupResult>> {
+  try {
+    const scope = await authorize(campaignId);
+    const data = await addQuizScoringFields(
+      scope,
+      uuidSchema.parse(quizCollectionId),
+      quizScoringSetupSchema.parse(input),
+    );
+    return { success: true, data };
+  } catch (error) {
+    return toErrorResult(error, "Failed to set up scoring for this quiz.");
   }
 }
 

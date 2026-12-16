@@ -21,7 +21,15 @@ export interface StoredAnswerOption {
   id: string;
   title: string;
   description?: string;
+  /** Points toward the overall score. */
   score: number;
+  /**
+   * Per-category overrides: category item id → points this option gives in
+   * that category. A tagged category without an entry uses `score`. Entries
+   * for categories the question is no longer tagged with are kept (so
+   * re-tagging restores them) and ignored by scoring.
+   */
+  category_points?: Record<string, number>;
   icon?: string;
   image?: { asset_id: string };
 }
@@ -97,6 +105,55 @@ function optionalTrimmed(
     return undefined;
   }
   return trimmed === "" ? undefined : trimmed;
+}
+
+/**
+ * `category_points`: absent / null / `{}` ⇒ no overrides. Keys must be
+ * category item ids (UUIDs), values finite numbers within the score bound.
+ * Canonical form sorts keys so equal maps serialise identically.
+ */
+function canonicalCategoryPoints(
+  value: unknown,
+  n: number,
+  issues: QuizIssue[],
+): Record<string, number> | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (!isRecord(value)) {
+    issues.push(issue("invalid", `Option ${n}: category points are not valid.`));
+    return undefined;
+  }
+  const entries = Object.entries(value);
+  if (entries.length > QUIZ_LIMITS.categoriesMax) {
+    issues.push(
+      issue(
+        "too_many",
+        `Option ${n}: points can be set for at most ${QUIZ_LIMITS.categoriesMax} categories.`,
+      ),
+    );
+    return undefined;
+  }
+  const out: Record<string, number> = {};
+  for (const [categoryId, points] of entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (!UUID_PATTERN.test(categoryId)) {
+      issues.push(issue("invalid", `Option ${n}: category points refer to an unknown category.`));
+      return undefined;
+    }
+    if (typeof points !== "number" || !Number.isFinite(points)) {
+      issues.push(issue("invalid", `Option ${n}: category points must be numbers.`));
+      return undefined;
+    }
+    if (Math.abs(points) > QUIZ_LIMITS.scoreAbsMax) {
+      issues.push(
+        issue(
+          "out_of_range",
+          `Option ${n}: category points must be between -${QUIZ_LIMITS.scoreAbsMax} and ${QUIZ_LIMITS.scoreAbsMax}.`,
+        ),
+      );
+      return undefined;
+    }
+    out[categoryId] = points;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export interface CanonicalizeResult {
@@ -199,6 +256,8 @@ export function canonicalizeAnswerOptions(
       score = item.score;
     }
 
+    const categoryPoints = canonicalCategoryPoints(item.category_points, n, issues);
+
     const description = optionalTrimmed(
       item.description,
       QUIZ_LIMITS.optionDescriptionMax,
@@ -225,12 +284,13 @@ export function canonicalizeAnswerOptions(
     }
 
     if (issues.length === before) {
-      // Canonical key order: id, title, description, score, icon, image.
+      // Canonical key order: id, title, description, score, category_points, icon, image.
       options.push({
         id,
         title,
         ...(description !== undefined ? { description } : {}),
         score,
+        ...(categoryPoints ? { category_points: categoryPoints } : {}),
         ...(icon !== undefined ? { icon } : {}),
         ...(image ? { image } : {}),
       });

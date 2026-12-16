@@ -22,6 +22,7 @@ import { nanoid } from "nanoid";
 import { requirePageInCampaign } from "@/components/editor/require-page-in-campaign";
 import { generateUniqueSlug, sanitizeSlug } from "@/lib/page-utils";
 import { pagesFromRows } from "@/lib/editor/page-from-row";
+import { scoreTiersFromRow } from "@/lib/editor/write/score-tier-mutations";
 
 export type ActionResult<T> =
   | { success: true; data: T }
@@ -469,6 +470,12 @@ export async function publishFunnelAction(
         funnelId: funnelRow.id,
         versionNumber: nextVersionNumber,
         compiledSchema: {
+          // Frozen with the version: results already computed against it
+          // keep their tier labels when the tiers are edited later.
+          scoreTiers: scoreTiersFromRow(funnelRow.scoreTiers, {
+            campaignId,
+            funnelId: funnelRow.id,
+          }),
           pages: funnelPages.map((currentPage) => ({
             id: currentPage.id,
             slug: currentPage.slug,

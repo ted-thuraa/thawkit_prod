@@ -32,8 +32,13 @@ export interface QuizOption {
   id: string;
   title: string;
   description: string | null;
-  /** Finite number; aggregation rules belong to the (future) scoring layer. */
+  /** Points toward the overall score (`src/lib/scoring` aggregates them). */
   score: number;
+  /**
+   * Per-category overrides (category item id → points). A tagged category
+   * without an entry uses `score`; entries for untagged categories are ignored.
+   */
+  categoryPoints: Readonly<Record<string, number>>;
   icon: string | null;
   image: { assetId: string; url: string | null } | null;
 }
@@ -49,6 +54,16 @@ interface QuizQuestionBase {
   showDescription: boolean;
   required: boolean;
   media: QuizMedia | null;
+  /**
+   * Whether the answer adds points. Always false for text / numeric questions;
+   * for choice and sliding-scale questions it follows "Scoring enabled".
+   */
+  scored: boolean;
+  /**
+   * Category item ids the question is tagged with, in stored order, deduped.
+   * May include ids of categories deleted since; scoring ignores those.
+   */
+  categoryIds: string[];
 }
 
 export type QuizQuestion = QuizQuestionBase &

@@ -24,8 +24,22 @@ const roles = (raw: QuizRawValues) => issuesOf(raw).map((i) => i.role);
 
 describe("resolveQuizSchema", () => {
   it("resolves every role of the sample by its locked key", () => {
-    expect(Object.keys(schema.fieldIdByRole)).toHaveLength(24);
-    expect(schema.roleByFieldId.size).toBe(24);
+    expect(Object.keys(schema.fieldIdByRole)).toHaveLength(26);
+    expect(schema.roleByFieldId.size).toBe(26);
+  });
+
+  it("exposes the categories collection, and ignores scoring fields of the wrong type", () => {
+    const TARGET = "77777777-7777-4777-8777-777777777777";
+    const fields = sampleFields().map((f) => (f.key === "categories" ? { ...f, reference_collection_id: TARGET } : f));
+    expect(resolveQuizSchema(fields)!.categoriesCollectionId).toBe(TARGET);
+    expect(schema.categoriesCollectionId).toBeNull(); // helper fields carry no target
+    const wrong = sampleFields().map((f) =>
+      f.key === "categories" || f.key === "scoring_enabled" ? { ...f, type: "text" } : f,
+    );
+    const s = resolveQuizSchema(wrong)!;
+    expect(s.fieldIdByRole.categories).toBeUndefined();
+    expect(s.fieldIdByRole.scoringEnabled).toBeUndefined();
+    expect(s.categoriesCollectionId).toBeNull();
   });
 
   it("is null unless BOTH structural fields exist with the right types", () => {
@@ -121,6 +135,34 @@ describe("choice questions", () => {
   it("derives allowMultiple from the type alone — there is no separate flag", () => {
     expect(interpretQuizRaw(choice({ questionType: "Single choice" }), schema).value!.config.type).toBe("single_choice");
     expect(interpretQuizRaw(choice({ questionType: "Multiple choice" }), schema).value!.config.type).toBe("multiple_choice");
+  });
+});
+
+describe("scoring fields", () => {
+  const CAT = "88888888-8888-4888-8888-888888888888";
+
+  it("categories must be a JSON list of category ids (deduped)", () => {
+    expect(interpretQuizRaw(choice({ categories: JSON.stringify([CAT, CAT]) }), schema).value?.categoryIds).toEqual([CAT]);
+    for (const bad of ["{", '"x"', JSON.stringify(["nope"]), JSON.stringify([1])]) {
+      expect(roles(choice({ categories: bad })), bad).toContain("categories");
+    }
+  });
+
+  it("caps the number of categories", () => {
+    const many = Array.from({ length: QUIZ_LIMITS.categoriesMax + 1 }, (_, i) =>
+      `88888888-8888-4888-8888-${String(i).padStart(12, "0")}`,
+    );
+    expect(issuesOf(choice({ categories: JSON.stringify(many) }))[0]).toMatchObject({ role: "categories", code: "too_many" });
+  });
+
+  it("scoring is on unless switched off, and never on for text / numeric", () => {
+    expect(interpretQuizRaw(choice(), schema).value?.scored).toBe(QUIZ_DEFAULTS.scoringEnabled);
+    expect(interpretQuizRaw(choice({ scoringEnabled: "false" }), schema).value?.scored).toBe(false);
+    expect(interpretQuizRaw(base({ questionType: "Numeric", scoringEnabled: "true" }), schema).value?.scored).toBe(false);
+  });
+
+  it("a bad categories value on a text question is a leftover and not validated", () => {
+    expect(issuesOf(base({ questionType: "Text", categories: "{" }))).toEqual([]);
   });
 });
 

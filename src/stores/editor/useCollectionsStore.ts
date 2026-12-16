@@ -68,6 +68,15 @@ interface CollectionsActions {
   reset: () => void;
   createCollection: (data: CreateCollectionData) => Promise<Collection>;
   createSampleCollection: (sampleId: string) => Promise<Collection>;
+  /**
+   * Adds the scoring fields to a Quiz collection made before scoring existed.
+   * `categoriesCollectionId` null ⇒ the funnel's Quiz Categories collection,
+   * or a new one. Server-confirmed; rejects with the server's message.
+   */
+  addQuizScoringFields: (
+    quizCollectionId: string,
+    categoriesCollectionId: string | null,
+  ) => Promise<void>;
   updateCollection: (id: string, data: UpdateCollectionData) => Promise<void>;
   deleteCollection: (id: string) => Promise<void>;
   reorderCollections: (collectionIds: string[]) => Promise<void>;
@@ -280,16 +289,32 @@ export const useCollectionsStore = create<CollectionsStore>((set, get) => ({
       if (response.error || !response.data) {
         throw new Error(response.error || "Failed to create sample collection");
       }
-      const { collection: created, fields, items } = response.data;
+      const { related = [], ...main } = response.data;
+      // `related`: collections the sample needed (e.g. Quiz → Quiz Categories).
+      const all = [...related, main];
 
       set((state) => ({
-        collections: sortCollectionsByOrder([...state.collections, created]),
-        fields: { ...state.fields, [created.id]: fields },
-        items: { ...state.items, [created.id]: items },
-        itemsTotalCount: { ...state.itemsTotalCount, [created.id]: items.length },
+        collections: sortCollectionsByOrder([
+          ...state.collections,
+          ...all.map((c) => c.collection),
+        ]),
+        fields: {
+          ...state.fields,
+          ...Object.fromEntries(all.map((c) => [c.collection.id, c.fields])),
+        },
+        items: {
+          ...state.items,
+          ...Object.fromEntries(all.map((c) => [c.collection.id, c.items])),
+        },
+        itemsTotalCount: {
+          ...state.itemsTotalCount,
+          ...Object.fromEntries(
+            all.map((c) => [c.collection.id, c.items.length]),
+          ),
+        },
         isLoading: false,
       }));
-      return created;
+      return main.collection;
     } catch (error) {
       const errorMessage =
         error instanceof Error
@@ -298,6 +323,40 @@ export const useCollectionsStore = create<CollectionsStore>((set, get) => ({
       set({ error: errorMessage, isLoading: false });
       throw error;
     }
+  },
+
+  addQuizScoringFields: async (quizCollectionId, categoriesCollectionId) => {
+    const response = await collectionsWriteApi.addQuizScoringFields(
+      quizCollectionId,
+      categoriesCollectionId,
+    );
+    if (response.error || !response.data) {
+      throw new Error(response.error || "Failed to set up scoring");
+    }
+    const { fields, createdCollection } = response.data;
+    set((state) => ({
+      collections: createdCollection
+        ? sortCollectionsByOrder([
+            ...state.collections,
+            createdCollection.collection,
+          ])
+        : state.collections,
+      fields: { ...state.fields, ...fields },
+      items: createdCollection
+        ? {
+            ...state.items,
+            [createdCollection.collection.id]: createdCollection.items,
+          }
+        : state.items,
+      itemsTotalCount: createdCollection
+        ? {
+            ...state.itemsTotalCount,
+            [createdCollection.collection.id]: createdCollection.items.length,
+          }
+        : state.itemsTotalCount,
+    }));
+    // Existing questions were backfilled with "Scoring enabled" on the server.
+    await get().reloadItemsFor(quizCollectionId);
   },
 
   updateCollection: async (id, data) => {

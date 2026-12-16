@@ -26,6 +26,33 @@ describe("generateOptionId", () => {
   });
 });
 
+describe("canonicalizeAnswerOptions — category_points", () => {
+  const CAT_A = "22222222-2222-4222-8222-222222222222";
+  const CAT_B = "33333333-3333-4333-8333-333333333333";
+  const one = (category_points: unknown) =>
+    canonicalizeAnswerOptions([{ id: "opt_aaa", title: "A", score: 1, category_points }]);
+
+  it("keeps valid overrides with sorted keys, placed right after score", () => {
+    const r = one({ [CAT_B]: -1, [CAT_A]: 3.5 });
+    expect(r.issues).toEqual([]);
+    expect(serializeAnswerOptions(r.options)).toBe(
+      `[{"id":"opt_aaa","title":"A","score":1,"category_points":{"${CAT_A}":3.5,"${CAT_B}":-1}}]`,
+    );
+  });
+
+  it("absent, null and {} mean no overrides (the key is dropped)", () => {
+    for (const v of [undefined, null, {}]) expect(one(v).options[0]).not.toHaveProperty("category_points");
+  });
+
+  it("rejects non-UUID keys, non-numbers and out-of-range points", () => {
+    expect(one({ nope: 1 }).issues[0].message).toMatch(/unknown category/);
+    expect(one({ [CAT_A]: "3" }).issues[0].message).toMatch(/must be numbers/);
+    expect(one({ [CAT_A]: Number.NaN }).issues[0].message).toMatch(/must be numbers/);
+    expect(one({ [CAT_A]: 2_000_000 }).issues[0].code).toBe("out_of_range");
+    expect(one([1, 2]).issues[0].message).toMatch(/not valid/);
+  });
+});
+
 describe("canonicalizeAnswerOptions (write mode)", () => {
   it("assigns missing ids, trims, drops empties and orders keys canonically", () => {
     const { options, issues } = canonicalizeAnswerOptions(

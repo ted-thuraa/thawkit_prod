@@ -93,9 +93,9 @@ describe.skipIf(!URL)("Quiz sample collection (real Postgres)", () => {
 
   // ═══ instantiation ═══════════════════════════════════════════════════════
   describe("sample instantiation", () => {
-    it("creates the 'Quiz' collection with 28 fields (5 built-in + 23 quiz) and 6 questions", async () => {
+    it("creates the 'Quiz' collection with 30 fields (5 built-in + 25 quiz) and 6 questions", async () => {
       expect(quiz.collection.name).toBe("Quiz");
-      expect(quiz.fields).toHaveLength(28);
+      expect(quiz.fields).toHaveLength(30);
       expect(quiz.items).toHaveLength(6);
       const [{ n }] = await q<{ n: number }>(`SELECT count(*)::int n FROM collection_items WHERE collection_id = $1`, [quiz.collection.id]);
       expect(n).toBe(6);
@@ -166,10 +166,120 @@ describe.skipIf(!URL)("Quiz sample collection (real Postgres)", () => {
       }
     });
 
-    it("creates the Quiz Categories sample too (unchanged by this feature)", async () => {
-      const cats = await mut.createSampleCollection(A, "quiz categories");
+    it("creating the Quiz created its Quiz Categories first, and points Categories at it", async () => {
+      expect(quiz.related).toHaveLength(1);
+      const cats = quiz.related[0];
       expect(cats.collection.name).toBe("Quiz Categories");
-      expect(cats.items.length).toBeGreaterThan(0);
+      expect(cats.items).toHaveLength(3);
+      expect(cats.collection.order).toBeLessThan(quiz.collection.order);
+      expect(quiz.fields.find((f) => f.key === "categories")!.reference_collection_id).toBe(cats.collection.id);
+      const exclude = cats.fields.find((f) => f.key === "exclude_from_scoring")!;
+      expect(exclude).toMatchObject({ type: "boolean", default: "false" });
+    });
+
+    it("sample questions of scorable types start with scoring on", async () => {
+      const scored = quiz.items.filter((i) => i.values[F.scoringEnabled] === "true");
+      expect(scored).toHaveLength(4); // 2 single choice, 1 multiple choice, 1 sliding scale
+    });
+
+    it("a second Quiz reuses the existing Quiz Categories (no 'Quiz Categories 2')", async () => {
+      const again = await mut.createSampleCollection(A, "quiz");
+      expect(again.related).toEqual([]);
+      expect(again.fields.find((f) => f.key === "categories")!.reference_collection_id).toBe(quiz.related[0].collection.id);
+    });
+
+    it("the Quiz Categories sample can still be created on its own", async () => {
+      const cats = await mut.createSampleCollection(A, "quiz categories");
+      expect(cats.collection.name).toBe("Quiz Categories 2");
+      expect(cats.related).toEqual([]);
+    });
+  });
+
+  // ═══ scoring fields ═════════════════════════════════════════════════════
+  describe("scoring: categories and per-category points", () => {
+    const catIds = () => quiz.related[0].items.map((i) => i.id);
+
+    it("stores tagged categories and per-category overrides canonically", async () => {
+      const [a, b] = catIds();
+      const item = await mut.createItem(A, quiz.collection.id, choice({
+        categories: JSON.stringify([b, a, b]),
+        options: [
+          { title: "Yes", score: 2, category_points: { [b]: 5, [a]: 1 } },
+          { title: "No", score: 0 },
+        ],
+      }));
+      expect(JSON.parse(item.values[F.categories])).toEqual([b, a]);
+      expect(JSON.parse(item.values[F.options])[0].category_points).toEqual({ [a]: 1, [b]: 5 });
+    });
+
+    it("ignores ids that aren't items of the categories collection; refuses malformed per-category points", async () => {
+      const stranger = (await mut.createItem(A, quiz.collection.id, choice())).id; // a question, not a category
+      const [a] = catIds();
+      const saved = await mut.createItem(A, quiz.collection.id, choice({ categories: JSON.stringify([a, stranger]) }));
+      expect(JSON.parse(saved.values[F.categories])).toEqual([a]);
+      await expect(mut.createItem(A, quiz.collection.id, choice({ categories: JSON.stringify(["not-a-uuid"]) }))).rejects.toThrow(/invalid reference/);
+      await expect(mut.createItem(A, quiz.collection.id, choice({
+        options: [{ title: "Yes", score: 2, category_points: { [a]: "x" } }, { title: "No", score: 0 }],
+      }))).rejects.toThrow(/must be numbers/);
+    });
+
+    it("drops ids of deleted categories on save instead of refusing the question", async () => {
+      const extra = await mut.createItem(A, quiz.related[0].collection.id, {
+        [quiz.related[0].fields.find((f) => f.key === "name")!.id]: "Temp",
+        [quiz.related[0].fields.find((f) => f.key === "slug")!.id]: `temp-${run}`,
+      });
+      const [a] = catIds();
+      const item = await mut.createItem(A, quiz.collection.id, choice({ categories: JSON.stringify([a, extra.id]) }));
+      await mut.deleteItems(A, quiz.related[0].collection.id, [extra.id]);
+      const saved = await mut.updateItem(A, quiz.collection.id, item.id, v({ categories: JSON.stringify([a, extra.id]) }));
+      expect(JSON.parse(saved.values[F.categories])).toEqual([a]);
+    });
+  });
+
+  // ═══ adding scoring to an older quiz ═════════════════════════════════════
+  describe("addQuizScoringFields (quizzes made before scoring)", () => {
+    /** A Quiz without the scoring fields, like one created before this feature. */
+    async function legacyQuiz() {
+      const made = await mut.createSampleCollection(A, "quiz");
+      const drop = made.fields.filter((f) => f.key === "categories" || f.key === "scoring_enabled").map((f) => f.id);
+      await pool.query(`DELETE FROM collection_item_values WHERE field_id = ANY($1)`, [drop]);
+      await pool.query(`DELETE FROM collection_fields WHERE id = ANY($1)`, [drop]);
+      return made;
+    }
+
+    it("adds Scoring enabled (backfilled on) and Categories → the funnel's Quiz Categories", async () => {
+      const legacy = await legacyQuiz();
+      const result = await mut.addQuizScoringFields(A, legacy.collection.id, {});
+      expect(result.createdCollection).toBeNull();
+      const fields = result.fields[legacy.collection.id];
+      const categories = fields.find((f) => f.key === "categories")!;
+      expect(categories.reference_collection_id).toBe(quiz.related[0].collection.id);
+      const scoring = fields.find((f) => f.key === "scoring_enabled")!;
+      expect(scoring.default).toBe("true");
+      // Placed with the custom fields, before the trailing built-ins.
+      expect(fields.slice(-2).map((f) => f.key)).toEqual(["created_at", "updated_at"]);
+      const [{ n }] = await q<{ n: number }>(
+        `SELECT count(*)::int n FROM collection_item_values WHERE field_id = $1 AND value = 'true'`, [scoring.id]);
+      expect(n).toBe(legacy.items.length);
+    });
+
+    it("uses a chosen collection and adds 'Exclude from scoring' to it", async () => {
+      const legacy = await legacyQuiz();
+      const plain = await mut.createCollection(A, { name: `Segments ${run}` });
+      const result = await mut.addQuizScoringFields(A, legacy.collection.id, { categoriesCollectionId: plain.collection.id });
+      expect(result.fields[plain.collection.id].some((f) => f.key === "exclude_from_scoring")).toBe(true);
+      expect(result.fields[legacy.collection.id].find((f) => f.key === "categories")!.reference_collection_id).toBe(plain.collection.id);
+    });
+
+    it("refuses a set-up quiz, a non-quiz, itself, and another funnel's collection", async () => {
+      await expect(mut.addQuizScoringFields(A, quiz.collection.id, {})).rejects.toThrow(/already set up/);
+      const plain = await mut.createCollection(A, { name: `Not a quiz ${run}` });
+      await expect(mut.addQuizScoringFields(A, plain.collection.id, {})).rejects.toThrow(/isn't a quiz/);
+      const legacy = await legacyQuiz();
+      await expect(mut.addQuizScoringFields(A, legacy.collection.id, { categoriesCollectionId: legacy.collection.id })).rejects.toThrow(/itself/);
+      const foreign = await mut.createCollection(B, { name: "Foreign" });
+      await expect(mut.addQuizScoringFields(A, legacy.collection.id, { categoriesCollectionId: foreign.collection.id })).rejects.toThrow(/not found/i);
+      await expect(mut.addQuizScoringFields(B, legacy.collection.id, {})).rejects.toThrow(/not found/i);
     });
   });
 

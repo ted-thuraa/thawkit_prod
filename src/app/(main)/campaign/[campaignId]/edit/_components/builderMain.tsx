@@ -29,12 +29,14 @@ import {
 } from "@/stores/editor/useEditorBootstrapStore";
 import { hydrateEditorStores } from "@/stores/editor/hydrate-editor-stores";
 import { usePageAutosaveLifecycle } from "@/hooks/use-page-autosave-lifecycle";
+import { useUnsavedSettingsGuard } from "@/hooks/use-unsaved-settings-guard";
 import LeftPanel from "./LeftPanel";
 import RightPanelDrawer from "./RightPanelDrawer";
 import EditorToolbar from "./EditorToolbar";
 import EditorCenterCanvas from "./EditorCanvas";
 import CollectionsSidebar from "./CMS/collectionsSidebar";
 import CmsContentEditor from "./CMS/cmsContentEditor";
+import SettingsView from "./Settings/SettingsView";
 
 interface EditorShellProps {
   /** Floating panel pinned to the left edge. */
@@ -175,6 +177,8 @@ export function CampaignEditorMain({
   // Browser-lifecycle glue for autosave (flush on hide/unload, warn on leave,
   // notify on failure). The save engine itself lives in usePagesStore.
   usePageAutosaveLifecycle();
+  // Settings save explicitly; warn before the tab closes with unsaved ones.
+  useUnsavedSettingsGuard();
 
   // True only once the stores hold exactly THIS campaign's data. During a
   // client-side campaign switch the singletons still hold the previous
@@ -413,9 +417,13 @@ export function CampaignEditorMain({
     );
   }
 
-  // CMS / Forms / Settings are reachable from the header's area switcher, but
-  // their editor UIs are not built yet — say so instead of a blank canvas.
-  if (urlState.type === "forms" || urlState.type === "settings") {
+  if (urlState.type === "settings") {
+    return <SettingsView campaignId={campaignId} />;
+  }
+
+  // Forms is reachable from the header's area switcher, but its editor UI is
+  // not built yet — say so instead of a blank canvas.
+  if (urlState.type === "forms") {
     return (
       <div className="flex h-full w-full items-center justify-center text-sm text-muted-foreground">
         {EDITOR_AREA_LABELS[areaForRouteType(urlState.type)]} isn&apos;t

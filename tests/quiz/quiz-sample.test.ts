@@ -36,7 +36,7 @@ describe("registration", () => {
   });
 
   it("leaves the other samples untouched (no new optional properties on them)", () => {
-    for (const s of SAMPLE_COLLECTIONS.filter((x) => x.id !== "quiz")) {
+    for (const s of SAMPLE_COLLECTIONS.filter((x) => x.id !== "quiz" && x.id !== "quiz categories")) {
       expect(s.builtInLabels).toBeUndefined();
       for (const f of s.customFields) {
         expect(f.locked).toBeUndefined();
@@ -57,7 +57,7 @@ describe("field plan", () => {
     expect(new Set(plan.map((p) => p.id)).size).toBe(plan.length);
     expect(plan.slice(0, 3).map((p) => p.persistKey)).toEqual(["id", "name", "slug"]);
     expect(plan.slice(-2).map((p) => p.persistKey)).toEqual(["created_at", "updated_at"]);
-    expect(plan).toHaveLength(5 + 23);
+    expect(plan).toHaveLength(5 + 25);
   });
 
   it("covers every quiz role exactly once", () => {
@@ -86,7 +86,24 @@ describe("field plan", () => {
 
   it("defaults only the booleans that default to true (other defaults resolve at read time)", () => {
     const defaults = Object.fromEntries(plan.filter((p) => p.defaultValue !== null).map((p) => [p.persistKey, p.defaultValue]));
-    expect(defaults).toEqual({ show_description: "true", question_type: "Single choice", required: "true" });
+    expect(defaults).toEqual({ show_description: "true", question_type: "Single choice", required: "true", scoring_enabled: "true" });
+  });
+
+  it("links Categories to the Quiz Categories sample and gates it on a scorable type with scoring on", () => {
+    const categories = byKey.get("categories")!;
+    expect(categories.type).toBe("multi_reference");
+    expect(categories.referencesSample).toBe("quiz categories");
+    const typeId = byKey.get("question_type")!.id;
+    const scoringId = byKey.get("scoring_enabled")!.id;
+    expect(categories.data.showWhen).toEqual([
+      { fieldId: typeId, equals: ["single_choice", "multiple_choice", "sliding_scale"] },
+      { fieldId: scoringId, equals: ["true"] },
+    ]);
+    expect(byKey.get("scoring_enabled")!.data.showWhen).toEqual([
+      { fieldId: typeId, equals: ["single_choice", "multiple_choice", "sliding_scale"] },
+    ]);
+    // Only reference fields carry a target sample.
+    expect(plan.filter((p) => p.referencesSample).map((p) => p.lookupKey)).toEqual(["categories"]);
   });
 
   it("shows description, question type and required by default; everything type-specific is a hidden column", () => {
@@ -126,6 +143,27 @@ describe("field plan", () => {
       expect(row.data).toEqual({});
     }
     expect(p.find((r) => r.lookupKey === "name")!.name).toBe("Name"); // no relabel
+  });
+});
+
+describe("Quiz Categories sample", () => {
+  const categoriesSample = getSampleCollectionById("quiz categories")!;
+  const plan = buildSampleFieldPlan(categoriesSample, ids());
+
+  it("locks 'Exclude from scoring' (off by default) and uses it as the marker", () => {
+    expect(categoriesSample.markerKey).toBe("exclude_from_scoring");
+    const exclude = plan.find((p) => p.lookupKey === "exclude_from_scoring")!;
+    expect(exclude).toMatchObject({ persistKey: "exclude_from_scoring", type: "boolean", defaultValue: "false", hidden: false });
+  });
+
+  it("keeps its content fields editable", () => {
+    for (const key of ["description", "icon"]) {
+      expect(plan.find((p) => p.lookupKey === key)!.persistKey).toBeNull();
+    }
+  });
+
+  it("a marker that isn't a locked field is a programming error", () => {
+    expect(() => buildSampleFieldPlan({ ...categoriesSample, markerKey: "description" }, ids())).toThrow(/marker/);
   });
 });
 

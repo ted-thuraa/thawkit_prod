@@ -62,10 +62,18 @@ describe("parseRows / serializeRows / moveRow (pure)", () => {
 });
 
 /** Controlled harness like the item sheet's form field. */
-function Harness({ initial = "", onValue }: { initial?: string; onValue?: (v: string) => void }) {
+function Harness({
+  initial = "",
+  onValue,
+  categories,
+}: {
+  initial?: string;
+  onValue?: (v: string) => void;
+  categories?: Array<{ id: string; name: string }>;
+}) {
   const [value, setValue] = useState(initial);
   return h("div", null,
-    h(AnswerOptionsEditor, { value, onChange: (v: string) => { setValue(v); onValue?.(v); } }),
+    h(AnswerOptionsEditor, { value, categories, onChange: (v: string) => { setValue(v); onValue?.(v); } }),
     h("button", { type: "button", onClick: () => setValue(stored({ id: "opt_ext", title: "External", score: 9 })) }, "external-reset"),
     h("output", { "data-testid": "value" }, value),
   );
@@ -171,6 +179,43 @@ describe("AnswerOptionsEditor", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: /add image/i }));
     expect(toast.error).toHaveBeenCalledWith("Invalid asset type", expect.anything());
     expect(parsed()[0].image).toBeUndefined();
+  });
+
+  describe("points by category", () => {
+    const SALES = "77777777-7777-4777-8777-777777777777";
+    const OPS = "88888888-8888-4888-8888-888888888888";
+    const OLD = "99999999-9999-4999-8999-999999999999";
+    const cats = [{ id: SALES, name: "Sales" }, { id: OPS, name: "Operations" }];
+
+    it("shows no category inputs while the question has no categories", () => {
+      render(h(Harness, { initial: stored({ id: "opt_aaa", title: "A", score: 1 }) }));
+      expect(screen.queryByLabelText(/points for/)).toBeNull();
+    });
+
+    it("one input per tagged category; blank = same as the score (placeholder), typed = override", async () => {
+      render(h(Harness, { initial: stored({ id: "opt_aaa", title: "A", score: 2 }), categories: cats }));
+      const sales = screen.getByLabelText("Option 1 points for Sales") as HTMLInputElement;
+      expect(sales.placeholder).toBe("2");
+      await userEvent.setup().type(sales, "5");
+      expect(parsed()[0].category_points).toEqual({ [SALES]: 5 });
+      await userEvent.setup().clear(sales);
+      expect(parsed()[0]).not.toHaveProperty("category_points");
+    });
+
+    it("keeps overrides for categories the question is no longer tagged with", async () => {
+      render(h(Harness, {
+        initial: stored({ id: "opt_aaa", title: "A", score: 1, category_points: { [OLD]: 7, [SALES]: 3 } }),
+        categories: cats,
+      }));
+      expect((screen.getByLabelText("Option 1 points for Sales") as HTMLInputElement).value).toBe("3");
+      await userEvent.setup().type(screen.getByLabelText("Option 1 points for Operations"), "0");
+      expect(parsed()[0].category_points).toEqual({ [OLD]: 7, [SALES]: 3, [OPS]: 0 });
+    });
+
+    it("an unparseable override is emitted as null so the validator reports it", () => {
+      const rows = parseRows(stored({ id: "opt_aaa", title: "A", score: 1 }));
+      expect(JSON.parse(serializeRows([{ ...rows[0], categoryPoints: { [SALES]: "-" } }]))[0].category_points).toEqual({ [SALES]: null });
+    });
   });
 
   it("is fully keyboard-labelled (every control has an accessible name)", () => {

@@ -29,6 +29,11 @@ import {
   parseCmsUrlState,
   type CmsUrlState,
 } from "@/lib/editor/cms-url";
+import {
+  buildSettingsUrl,
+  parseSettingsSection,
+  type SettingsSection,
+} from "@/lib/editor/settings-url";
 
 /**
  * ─────────────────────────────────────────────────────────────────────────
@@ -48,6 +53,8 @@ import {
  *   /campaign/{campaignId}/edit/cms/{collectionId}?page=&limit=&search=&edit=<itemId>|new
  *   /campaign/{campaignId}/edit/cms/globals   (Global variables section)
  *                                          (CMS contract — lib/editor/cms-url.ts)
+ *   /campaign/{campaignId}/edit/settings[/{section}]
+ *                                          (Settings contract — lib/editor/settings-url.ts)
  *
  * Route classification lives in `parseEditorRoute` (pure, unit-tested); this
  * hook only adds the query-string fields.
@@ -94,6 +101,12 @@ export interface CampaignEditorUrlState {
    * section (`cms.section === "globals"`).
    */
   cms: CmsUrlState;
+  /**
+   * Settings section. Null outside the Settings area, and for an unknown
+   * `settings/<segment>` (the Settings view corrects that URL); the bare
+   * `/edit/settings` route is the default section.
+   */
+  settingsSection: SettingsSection | null;
 }
 
 const EMPTY_CMS_STATE: CmsUrlState = parseCmsUrlState(null, null);
@@ -109,6 +122,7 @@ const EMPTY_URL_STATE: CampaignEditorUrlState = {
   layerId: null,
   variantId: null,
   cms: EMPTY_CMS_STATE,
+  settingsSection: null,
 };
 
 export interface NavigateToCollectionOptions {
@@ -175,11 +189,17 @@ export function useCampaignEditorUrl(campaignId: string) {
           cms: parseCmsUrlState(route.resourceId, searchParams),
         };
       case "forms":
-      case "settings":
         return {
           ...EMPTY_URL_STATE,
           type: route.type,
           resourceId: route.resourceId,
+        };
+      case "settings":
+        return {
+          ...EMPTY_URL_STATE,
+          type: "settings",
+          resourceId: route.resourceId,
+          settingsSection: parseSettingsSection(route.resourceId),
         };
       case null:
         // Base /campaign/[campaignId]/edit route — no resource selected yet.
@@ -365,6 +385,16 @@ export function useCampaignEditorUrl(campaignId: string) {
     [router, campaignId],
   );
 
+  /** Open a Settings section (`/edit/settings/<section>`). */
+  const navigateToSettingsSection = useCallback(
+    (section: SettingsSection, options?: { replace?: boolean }) => {
+      const url = buildSettingsUrl(campaignId, section);
+      if (options?.replace) router.replace(url);
+      else router.push(url);
+    },
+    [router, campaignId],
+  );
+
   /** Open an existing item's edit sheet, keeping the table's page / search. */
   const navigateToCollectionItem = useCallback(
     (collectionId: string, itemId: string) => {
@@ -423,6 +453,7 @@ export function useCampaignEditorUrl(campaignId: string) {
     navigateToCollections,
     navigateToCollection,
     navigateToGlobals,
+    navigateToSettingsSection,
     navigateToCollectionItem,
     navigateToNewCollectionItem,
     replaceLayerIdInUrl,

@@ -1,5 +1,5 @@
 import type { CollectionFieldData, CollectionFieldType } from "@/types/funnel";
-import { QUIZ_SAMPLE } from "@/lib/quiz/sample";
+import { QUIZ_CATEGORIES_SAMPLE, QUIZ_SAMPLE } from "@/lib/quiz/sample";
 
 /**
  * Sample Collections Configuration
@@ -36,6 +36,13 @@ export interface SampleFieldDefinition {
   data?: CollectionFieldData;
   /** Conditional display in the item editor (all rules must hold). */
   showWhen?: SampleFieldVisibilityRule[];
+  /**
+   * `reference` / `multi_reference` fields only: the sample whose collection
+   * this field points at. Creating the sample reuses the funnel's existing
+   * collection of that sample (found by its `markerKey`), else creates one in
+   * the same transaction.
+   */
+  referencesSample?: string;
 }
 
 export interface SampleItemDefinition {
@@ -53,60 +60,18 @@ export interface SampleCollectionDefinition {
   /** Built-in fields are auto-created by the store, these are the EXTRA custom fields */
   customFields: SampleFieldDefinition[];
   items: SampleItemDefinition[];
+  /**
+   * Key of a LOCKED custom field that identifies a collection created from
+   * this sample, so other samples can find it (`referencesSample`).
+   */
+  markerKey?: string;
 }
 
 /**
  * All available sample collections
  */
 export const SAMPLE_COLLECTIONS: SampleCollectionDefinition[] = [
-  {
-    id: "quiz categories",
-    name: "Quiz Categories",
-    customFields: [
-      {
-        name: "Description",
-        key: "description",
-        type: "text",
-        fillable: true,
-        hidden: false,
-        order: 5,
-      },
-      {
-        name: "Icon",
-        key: "icon",
-        type: "image",
-        fillable: true,
-        hidden: false,
-        order: 6,
-      },
-    ],
-    items: [
-      {
-        values: {
-          name: "About you",
-          slug: "about-you",
-          description: "",
-        },
-        images: { image: "" },
-      },
-      {
-        values: {
-          name: "Your goals",
-          slug: "your-goals",
-          description: "",
-        },
-        images: { image: "" },
-      },
-      {
-        values: {
-          name: "Your current challenges",
-          slug: "your-current-challenges",
-          description: "",
-        },
-        images: { image: "" },
-      },
-    ],
-  },
+  QUIZ_CATEGORIES_SAMPLE,
   QUIZ_SAMPLE,
   {
     id: "blog-posts",

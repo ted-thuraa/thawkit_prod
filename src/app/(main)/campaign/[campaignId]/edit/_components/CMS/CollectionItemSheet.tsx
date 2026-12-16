@@ -61,6 +61,8 @@ import {
   getAssetFieldLabel,
   getAssetFieldTypeLabel,
   isValidAssetForField,
+  findDisplayField,
+  getItemDisplayName,
 } from "@/lib/collection-field-utils";
 import {
   formatDateInTimezone,
@@ -206,6 +208,47 @@ export default function CollectionItemSheet({
     () => resolveQuizSchema(collectionFields),
     [collectionFields],
   );
+
+  // Quiz scoring: the categories this question is tagged with (live form
+  // value), named from the categories collection, for the per-category
+  // points in the answer options. None while scoring is switched off.
+  const ensureItemLoaded = useCollectionsStore((s) => s.ensureItemLoaded);
+  const categoriesFieldId = quizSchema?.fieldIdByRole.categories;
+  const categoriesCollectionId = quizSchema?.categoriesCollectionId ?? null;
+  const scoringFieldId = quizSchema?.fieldIdByRole.scoringEnabled;
+  const scoringOn = scoringFieldId
+    ? normalizeBooleanValue(watchedValues[scoringFieldId]) === "true"
+    : true;
+  const taggedCategoryIdsKey =
+    categoriesFieldId && categoriesCollectionId && scoringOn
+      ? JSON.stringify(
+          parseMultiReferenceValue(watchedValues[categoriesFieldId]).filter(
+            (id): id is string => typeof id === "string",
+          ),
+        )
+      : "[]";
+  const taggedCategoryIds = useMemo(
+    () => JSON.parse(taggedCategoryIdsKey) as string[],
+    [taggedCategoryIdsKey],
+  );
+  const answerCategories = useMemo(() => {
+    if (!categoriesCollectionId || taggedCategoryIds.length === 0) return [];
+    const displayField = findDisplayField(fields[categoriesCollectionId] ?? []);
+    const loaded = items[categoriesCollectionId] ?? [];
+    return taggedCategoryIds.map((id) => {
+      const item = loaded.find((i) => i.id === id);
+      return {
+        id,
+        name: item ? getItemDisplayName(item, displayField) : "Category",
+      };
+    });
+  }, [categoriesCollectionId, taggedCategoryIds, fields, items]);
+  useEffect(() => {
+    if (!categoriesCollectionId) return;
+    for (const id of taggedCategoryIds) {
+      ensureItemLoaded(categoriesCollectionId, id).catch(() => {});
+    }
+  }, [categoriesCollectionId, taggedCategoryIds, ensureItemLoaded]);
 
   const isCreateMode = !itemId;
 
@@ -942,6 +985,7 @@ export default function CollectionItemSheet({
                                       : ""
                                   }
                                   onChange={formField.onChange}
+                                  categories={answerCategories}
                                 />
                               ) : field.type === "boolean" ? (
                                 <div className="flex items-center gap-2">

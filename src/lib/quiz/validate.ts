@@ -12,6 +12,7 @@ import {
   TEXT_INPUT_TYPES,
   TOOLTIP_FORMATS,
   isChoiceType,
+  isScorableType,
   type QuizFieldRole,
   type QuizMediaType,
   type QuizQuestionType,
@@ -43,6 +44,8 @@ export interface QuizSchemaField {
   key: string | null;
   type: string;
   data?: { options?: ReadonlyArray<{ id: string; name: string }> } | null;
+  /** Reference fields: the target collection. */
+  reference_collection_id?: string | null;
 }
 
 type EnumRole = "questionType" | "media" | "inputType" | "scoreTooltipFormat";
@@ -52,7 +55,21 @@ export interface QuizSchema {
   roleByFieldId: ReadonlyMap<string, QuizFieldRole>;
   /** option label (lower-cased, trimmed) → option id, per `option`-typed role. */
   optionIdByLabel: Readonly<Partial<Record<EnumRole, ReadonlyMap<string, string>>>>;
+  /**
+   * The collection the `categories` field points at (the quiz's categories),
+   * or null when the quiz has no categories field (created before scoring).
+   */
+  categoriesCollectionId: string | null;
 }
+
+/**
+ * Roles whose field must have a specific type to count. A same-keyed field of
+ * another type is ignored (the role falls back to its default).
+ */
+const ROLE_FIELD_TYPES: Partial<Record<QuizFieldRole, string>> = {
+  categories: "multi_reference",
+  scoringEnabled: "boolean",
+};
 
 const ENUM_ROLES: readonly EnumRole[] = [
   "questionType",
@@ -80,7 +97,8 @@ export function resolveQuizSchema(
   const roleByFieldId = new Map<string, QuizFieldRole>();
   for (const role of QUIZ_FIELD_ROLES) {
     const field = byKey.get(QUIZ_FIELD_KEYS[role]);
-    if (field) {
+    const requiredType = ROLE_FIELD_TYPES[role];
+    if (field && (!requiredType || field.type === requiredType)) {
       fieldIdByRole[role] = field.id;
       roleByFieldId.set(field.id, role);
     }
@@ -111,7 +129,12 @@ export function resolveQuizSchema(
     }
   }
 
-  return { fieldIdByRole, roleByFieldId, optionIdByLabel };
+  const categoriesFieldId = fieldIdByRole.categories;
+  const categoriesCollectionId = categoriesFieldId
+    ? (fields.find((f) => f.id === categoriesFieldId)?.reference_collection_id ?? null)
+    : null;
+
+  return { fieldIdByRole, roleByFieldId, optionIdByLabel, categoriesCollectionId };
 }
 
 /** Maps stored values (by field id) to values by role. */
@@ -160,6 +183,10 @@ export interface InterpretedQuiz {
   required: boolean;
   media: InterpretedMedia;
   config: InterpretedConfig;
+  /** False for text / numeric; else "Scoring enabled" (default on). */
+  scored: boolean;
+  /** Tagged category item ids (scorable types only; else empty). */
+  categoryIds: string[];
 }
 
 export interface InterpretResult {
@@ -262,11 +289,50 @@ export function interpretQuizRaw(
   let config: InterpretedConfig | null = null;
   if (type) config = interpretConfig(type, raw, schema, add);
 
+  // — scoring (scorable types only; leftovers on other types are ignored) —
+  const scorable = type !== null && isScorableType(type);
+  const scored =
+    scorable && parseBool(raw.scoringEnabled, QUIZ_DEFAULTS.scoringEnabled);
+  const categoryIds = scorable ? interpretCategories(raw.categories, add) : [];
+
   if (issues.length > 0 || !type || !config) return { value: null, issues };
   return {
-    value: { title, description, showDescription, required, media, config },
+    value: {
+      title,
+      description,
+      showDescription,
+      required,
+      media,
+      config,
+      scored,
+      categoryIds,
+    },
     issues,
   };
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** The `categories` multi-reference value: a JSON array of category item ids. */
+function interpretCategories(raw: string | undefined, add: AddIssue): string[] {
+  if (blank(raw)) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = null;
+  }
+  if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === "string" && UUID_PATTERN.test(id))) {
+    add("categories", "invalid", "Categories are not valid.");
+    return [];
+  }
+  const ids = [...new Set(parsed as string[])];
+  if (ids.length > QUIZ_LIMITS.categoriesMax) {
+    add("categories", "too_many", `A question can have at most ${QUIZ_LIMITS.categoriesMax} categories.`);
+    return [];
+  }
+  return ids;
 }
 
 type AddIssue = (
