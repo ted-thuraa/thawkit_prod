@@ -18,6 +18,10 @@ import {
   type SelectionToolbarAnchor,
   type SelectionToolbarHandle,
 } from "@/components/SelectionToolbar";
+import {
+  VersionPill,
+  type VersionPillHandle,
+} from "@/app/(main)/campaign/[campaignId]/edit/_components/result/VersionPill";
 
 interface SelectionOverlayProps {
   /** Reference to the canvas iframe element */
@@ -36,6 +40,53 @@ interface SelectionOverlayProps {
   activeListItemIndex?: number | null;
   /** Element identifier shown in the floating toolbar (e.g. "div") */
   selectedLayerLabel?: string | null;
+  /**
+   * Result pages: the section the toolbar's personalize (◇) button opens,
+   * and whose versions the version pill shows.
+   */
+  personalizeSectionId?: string | null;
+  /**
+   * Result pages: merge tags are offered, so the selected text block gets an
+   * "Edit text" toolbar button (tags are inserted while editing, from the
+   * text-formatting toolbar or the slash menu).
+   */
+  mergeTagsEnabled?: boolean;
+  /** Whether the selected layer has editable text. */
+  selectedTextEditable?: boolean;
+}
+
+/**
+ * Where a click should land to put the caret at the end of an element's text,
+ * in the element's own (iframe) viewport coordinates.
+ */
+function endOfTextPoint(element: Element): { x: number; y: number } {
+  const doc = element.ownerDocument;
+  try {
+    // The end of the last non-empty text node. (A range collapsed at the
+    // element's own edge has no box in Chrome.)
+    const walker = doc.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let last: Text | null = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.textContent?.trim()) last = node as Text;
+    }
+    if (last) {
+      const range = doc.createRange();
+      range.setStart(last, last.length);
+      range.collapse(true);
+      const rect = range.getBoundingClientRect();
+      if (rect.height > 0) {
+        return { x: rect.left, y: rect.top + rect.height / 2 };
+      }
+    }
+  } catch {
+    // fall through to the element's box
+  }
+  // Near the bottom-right corner: the end of the last line.
+  const box = element.getBoundingClientRect();
+  return {
+    x: box.right - 2,
+    y: box.bottom - Math.min(10, box.height / 2),
+  };
 }
 
 export function SelectionOverlay({
@@ -47,6 +98,9 @@ export function SelectionOverlay({
   activeSublayerIndex,
   activeListItemIndex,
   selectedLayerLabel,
+  personalizeSectionId,
+  mergeTagsEnabled = false,
+  selectedTextEditable = false,
 }: SelectionOverlayProps) {
   const hoveredLayerIdRef = useRef(useEditorStore.getState().hoveredLayerId);
   const activeUIState = useEditorStore((state) => state.activeUIState);
@@ -67,6 +121,8 @@ export function SelectionOverlay({
 
   // Floating action toolbar (positioned imperatively from updateAllOutlines)
   const toolbarRef = useRef<SelectionToolbarHandle>(null);
+  // Result pages: the version pill, positioned right after the toolbar
+  const versionPillRef = useRef<VersionPillHandle>(null);
 
   // The toolbar is only meaningful for a single, whole-layer selection that is
   // not being text-edited. (Drag / scroll / animation hiding is handled by
@@ -83,6 +139,33 @@ export function SelectionOverlay({
     (activeSublayerIndex !== null && activeSublayerIndex !== undefined) ||
     (activeListItemIndex !== null && activeListItemIndex !== undefined);
 
+  // "Edit text": replay a double-click at the end of the element's text, so
+  // it starts editing exactly as a double-click would (and routes rich text
+  // to its sheet the same way).
+  const handleEditText = useCallback(() => {
+    const doc = iframeElement?.contentDocument;
+    const view = doc?.defaultView;
+    if (!doc || !view || !selectedLayerId) return;
+    const element = doc.querySelector(
+      `[data-layer-id="${CSS.escape(selectedLayerId)}"]`,
+    );
+    if (!element) return;
+    const { x, y } = endOfTextPoint(element);
+    element.dispatchEvent(
+      new view.MouseEvent("dblclick", {
+        bubbles: true,
+        cancelable: true,
+        clientX: x,
+        clientY: y,
+        view,
+      }),
+    );
+  }, [iframeElement, selectedLayerId]);
+  const onEditText =
+    mergeTagsEnabled && selectedTextEditable && !isTextEditing
+      ? handleEditText
+      : null;
+
   // Track drag/animation/resize state for scroll/mutation handlers
   const isDraggingRef = useRef(false);
   const isSliderAnimatingRef = useRef(false);
@@ -96,6 +179,7 @@ export function SelectionOverlay({
     if (parentContainerRef.current)
       parentContainerRef.current.style.display = "none";
     toolbarRef.current?.position(null);
+    versionPillRef.current?.position(null);
   }, []);
 
   // Update outline(s) for all elements matching a layer ID
@@ -283,7 +367,9 @@ export function SelectionOverlay({
         );
 
         // Anchor the floating toolbar to the same rect as the selected outline
+        // (the version pill after it: it reads the toolbar's placement)
         toolbarRef.current?.position(selectedRect);
+        versionPillRef.current?.position(selectedRect);
 
         const hovered = hoveredLayerIdRef.current;
         const effectiveHoveredId = hovered !== selectedLayerId ? hovered : null;
@@ -568,7 +654,18 @@ export function SelectionOverlay({
         label={selectedLayerLabel || "Layer"}
         hidden={isToolbarHidden}
         accent={isStateActive ? "green" : "blue"}
+        personalizeSectionId={personalizeSectionId}
+        onEditText={onEditText}
       />
+
+      {/* Result pages: the selected section's version pill (spec §8) */}
+      {personalizeSectionId && (
+        <VersionPill
+          ref={versionPillRef}
+          sectionId={personalizeSectionId}
+          hidden={isToolbarHidden}
+        />
+      )}
     </div>
   );
 }

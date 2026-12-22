@@ -34,6 +34,8 @@ import {
 import { getInheritedValue } from "@/lib/tailwind-class-mapper";
 import cloneDeep from "lodash/cloneDeep";
 import { containsGlobalBinding } from "@/lib/global-binding-utils";
+import { containsResultBinding } from "@/lib/merge-tags/binding";
+import { remapPersonalizationIds } from "@/lib/personalization/integrity";
 import {
   layerHasLink,
   hasLinkInTree,
@@ -906,6 +908,88 @@ export function getTextHeadingConversion(
   }
 
   return null;
+}
+
+/** Text types a block-level text or heading layer can switch between. */
+export const TEXT_TYPE_TAGS = ["p", "h1", "h2", "h3", "h4", "h5", "h6"] as const;
+export type TextTypeTag = (typeof TEXT_TYPE_TAGS)[number];
+
+export const TEXT_TYPE_LABELS: Record<TextTypeTag, string> = {
+  p: "Paragraph",
+  h1: "Heading 1",
+  h2: "Heading 2",
+  h3: "Heading 3",
+  h4: "Heading 4",
+  h5: "Heading 5",
+  h6: "Heading 6",
+};
+
+/**
+ * Tags whose layers can't hold block content (lists, quote) without losing
+ * their meaning (headings) or validity (inline text). A list or quote switches
+ * the layer's wrapper to a <div>, which would silently turn an <h1> into a
+ * non-heading.
+ */
+export const NO_BLOCK_CONTENT_TAGS: ReadonlySet<string> = new Set([
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "span",
+  "a",
+  "button",
+  "label",
+]);
+
+/** Whether a text layer may hold lists and quotes. */
+export function canLayerHoldBlockContent(layer: Layer): boolean {
+  return !NO_BLOCK_CONTENT_TAGS.has(getLayerHtmlTag(layer));
+}
+
+/**
+ * The layer's text type: paragraph or a heading level. Null when the layer
+ * isn't block-level text (e.g. an inline button caption), which has no text
+ * type to switch.
+ *
+ * This is a property of the layer, not of a block inside its text: heading
+ * blocks inside a text/heading layer are flattened away at render time.
+ */
+export function getLayerTextType(
+  layer: Layer | null | undefined,
+): TextTypeTag | null {
+  if (!layer) return null;
+  if (isHeadingLayer(layer)) {
+    const tag = getLayerHtmlTag(layer);
+    return /^h[1-6]$/.test(tag) ? (tag as TextTypeTag) : "h2";
+  }
+  return getTextHeadingConversion(layer) ? "p" : null;
+}
+
+/**
+ * Build the layer update that switches a layer to another text type, reusing
+ * the text <-> heading conversion (name, tag and auto-label handling).
+ * Returns null when the layer has no text type or already has this one.
+ */
+export function buildTextTypeUpdate(
+  layer: Layer,
+  tag: TextTypeTag,
+): Partial<Layer> | null {
+  const current = getLayerTextType(layer);
+  if (current === null || current === tag) return null;
+
+  const conversion = getTextHeadingConversion(layer);
+  const isHeading = isHeadingLayer(layer);
+
+  if (tag === "p") return isHeading ? conversion : null;
+  if (!isHeading) {
+    // text -> heading: take the converter's name/label handling, then apply
+    // the requested level instead of its default.
+    if (!conversion) return null;
+    return { ...conversion, settings: { ...conversion.settings, tag } };
+  }
+  return { settings: { ...layer.settings, tag } };
 }
 
 /**
@@ -2232,9 +2316,16 @@ export function getLayerCmsFieldBinding(
   const vars = layer.variables;
   if (!vars) return null;
 
-  // Helper to extract binding info from a FieldVariable-shaped object
+  // Helper to extract binding info from a FieldVariable-shaped object.
+  // Result-page merge tags aren't CMS bindings.
   const extractBinding = (v: any): CmsFieldBindingInfo | null => {
-    if (v && typeof v === "object" && v.type === "field" && v.data?.field_id) {
+    if (
+      v &&
+      typeof v === "object" &&
+      v.type === "field" &&
+      v.data?.field_id &&
+      v.data.source !== "result"
+    ) {
       return {
         field_id: v.data.field_id,
         source: v.data.source,
@@ -2364,7 +2455,8 @@ export function regenerateIdsWithInteractionRemapping(layer: Layer): Layer {
     return updatedLayer;
   };
 
-  return remapInteractions(layerWithNewIds);
+  // Result-page section versions are keyed by block id: follow the new ids.
+  return remapPersonalizationIds(remapInteractions(layerWithNewIds), idMap);
 }
 
 /**
@@ -3354,6 +3446,13 @@ export async function createComponentViaApi(
   if (containsGlobalBinding(layers)) {
     console.error(
       "Refusing to create component: layers bind funnel global variables",
+    );
+    return null;
+  }
+  // Same for result-page merge tags and section personalization.
+  if (containsResultBinding(layers)) {
+    console.error(
+      "Refusing to create component: layers use result-page merge tags or personalization",
     );
     return null;
   }

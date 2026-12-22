@@ -56,6 +56,10 @@ import { useAssetsStore } from "@/stores/editor/useAssetsStore";
 import { useCollectionLayerStore } from "@/stores/editor/useCollectionLayerStore";
 import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
 import { usePagesStore } from "@/stores/editor/usePagesStore";
+import {
+  describeItemDeletionImpact,
+  toUsagePages,
+} from "../result/usage-copy";
 import { useSettingsStore } from "@/stores/editor/useSettingsStore";
 import { CollectionField, CollectionItemWithValues } from "@/types/funnel";
 import {
@@ -192,6 +196,21 @@ const CmsContentEditor = React.memo(function CmsContentEditor({
   const [deleteFieldId, setDeleteFieldId] = useState<string | null>(null);
   const [switchToManualDialogOpen, setSwitchToManualDialogOpen] =
     useState(false);
+
+  // Deleting quiz categories or questions that result pages use (section
+  // rules, merge tags): say what breaks, in the confirmation. Read once
+  // when a dialog opens, from every page's working layers.
+  const deleteResultImpact = useMemo(() => {
+    const ids =
+      deleteItemDialogOpen && deleteItemId
+        ? [deleteItemId]
+        : deleteSelectedDialogOpen
+          ? [...selectedItemIds]
+          : [];
+    if (ids.length === 0) return null;
+    const { pages, pagesByPageId } = usePagesStore.getState();
+    return describeItemDeletionImpact(toUsagePages(pages, pagesByPageId), ids);
+  }, [deleteItemDialogOpen, deleteItemId, deleteSelectedDialogOpen, selectedItemIds]);
   const [pendingDragEvent, setPendingDragEvent] = useState<DragEndEvent | null>(
     null,
   );
@@ -1936,7 +1955,16 @@ const CmsContentEditor = React.memo(function CmsContentEditor({
           if (!open) setDeleteItemId(null);
         }}
         title="Delete item"
-        description="Are you sure you want to delete this item?"
+        description={
+          <>
+            Are you sure you want to delete this item?
+            {deleteResultImpact && (
+              <span className="mt-2 block text-amber-700 dark:text-amber-400">
+                {deleteResultImpact}
+              </span>
+            )}
+          </>
+        }
         confirmLabel="Delete"
         onConfirm={handleConfirmDeleteItem}
       />
@@ -1946,7 +1974,16 @@ const CmsContentEditor = React.memo(function CmsContentEditor({
           setDeleteSelectedDialogOpen(open);
         }}
         title={`Delete ${selectedItemIds.size} item${selectedItemIds.size === 1 ? "" : "s"}`}
-        description={`Are you sure you want to delete ${selectedItemIds.size} item${selectedItemIds.size === 1 ? "" : "s"}?`}
+        description={
+          <>
+            {`Are you sure you want to delete ${selectedItemIds.size} item${selectedItemIds.size === 1 ? "" : "s"}?`}
+            {deleteResultImpact && (
+              <span className="mt-2 block text-amber-700 dark:text-amber-400">
+                {deleteResultImpact}
+              </span>
+            )}
+          </>
+        }
         confirmLabel="Delete"
         onConfirm={handleConfirmDeleteSelected}
       />

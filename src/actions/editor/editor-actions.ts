@@ -23,6 +23,7 @@ import { requirePageInCampaign } from "@/components/editor/require-page-in-campa
 import { generateUniqueSlug, sanitizeSlug } from "@/lib/page-utils";
 import { pagesFromRows } from "@/lib/editor/page-from-row";
 import { scoreTiersFromRow } from "@/lib/editor/write/score-tier-mutations";
+import { sanitizeLayerPersonalization } from "@/lib/personalization/sanitize";
 
 export type ActionResult<T> =
   | { success: true; data: T }
@@ -401,6 +402,11 @@ export async function reorderPagesAction(
  * independent of publishing: `publishFunnelAction` snapshots these saved rows.
  * `savedAt` is the exact value written to `updated_at`, so the client's
  * timestamp matches the database's.
+ *
+ * Result-page personalization is the one part of the tree validated here
+ * (`sanitizeLayerPersonalization`): malformed rules are dropped and logged,
+ * never failing the autosave, and rules the page can't use (any page that
+ * isn't a result page, a layer that isn't a top-level section) are pruned.
  */
 export async function savePageLayersAction(
   campaignId: string,
@@ -408,12 +414,20 @@ export async function savePageLayersAction(
   layers: Layer[],
 ): Promise<ActionResult<{ savedAt: string }>> {
   try {
-    await requirePageInCampaign(campaignId, pageId);
+    const { page } = await requirePageInCampaign(campaignId, pageId);
+
+    const sanitized = sanitizeLayerPersonalization(layers, page.pageType);
+    if (sanitized.dropped > 0) {
+      logger.warn("Dropped malformed section personalization on save", {
+        pageId,
+        dropped: sanitized.dropped,
+      });
+    }
 
     const savedAt = new Date();
     await db
       .update(pageTable)
-      .set({ layers, updatedAt: savedAt })
+      .set({ layers: sanitized.layers, updatedAt: savedAt })
       .where(eq(pageTable.id, pageId));
 
     return { success: true, data: { savedAt: savedAt.toISOString() } };

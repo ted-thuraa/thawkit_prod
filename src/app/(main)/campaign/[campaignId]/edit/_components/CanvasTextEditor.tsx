@@ -39,6 +39,14 @@ import ListItem from "@tiptap/extension-list-item";
 import Code from "@tiptap/extension-code";
 import { RichTextImage } from "@/lib/tiptap-extensions/rich-text-image";
 import { GhostSelection } from "@/lib/tiptap-extensions/ghost-selection";
+import {
+  isSlashMenuActive,
+  SlashCommand,
+} from "@/lib/tiptap-extensions/slash-command";
+import {
+  getSlashMenuContext,
+  hasSlashMenuItems,
+} from "@/lib/editor/slash-menu-items";
 import { getTextStyleClasses } from "@/lib/text-format-utils";
 import type {
   Layer,
@@ -54,6 +62,7 @@ import {
 import { createDynamicVariableNodeView } from "@/lib/dynamic-variable-view";
 import { RichTextComponent } from "@/lib/tiptap-extensions/rich-text-component";
 import { useCanvasTextEditorStore } from "@/stores/editor/useCanvasTextEditorStore";
+import { useMergeTagStore } from "@/stores/editor/useMergeTagStore";
 import { RichTextLink } from "@/lib/tiptap-extensions/rich-text-link";
 import { useEditorStore } from "@/stores/editor/useEditorStore";
 import { cn } from "@/lib/utils";
@@ -381,10 +390,15 @@ const CanvasTextEditor = forwardRef<
     const textStylesRef = useRef(textStyles);
     // Ref for onFinish callback to avoid stale closures
     const onFinishRef = useRef(onFinish);
+    // Latest layer, for the slash menu's "anything to offer here?" check
+    const layerRef = useRef(layer);
     // Keep textStylesRef in sync with textStyles prop
     useEffect(() => {
       textStylesRef.current = textStyles;
     }, [textStyles]);
+    useEffect(() => {
+      layerRef.current = layer;
+    }, [layer]);
     // Keep onFinishRef in sync with onFinish prop
     useEffect(() => {
       onFinishRef.current = onFinish;
@@ -437,6 +451,14 @@ const CanvasTextEditor = forwardRef<
         RichTextImage,
         createDynamicStyleExtension(textStylesRef),
         GhostSelection,
+        // "/" menu (rendered by SlashMenu in the parent document). Stays
+        // closed where it has nothing to offer, e.g. inline button text,
+        // unless the page offers merge tags (result pages).
+        SlashCommand.configure({
+          canOpen: (state) =>
+            useMergeTagStore.getState().catalog !== null ||
+            hasSlashMenuItems(getSlashMenuContext(layerRef.current, state)),
+        }),
       ],
       [],
     );
@@ -477,8 +499,11 @@ const CanvasTextEditor = forwardRef<
             class: "outline-none ycode-text-editor",
           },
           handleKeyDown: (view, event) => {
-            // Escape to save and finish editing
+            // Escape to save and finish editing. These editor props run
+            // before plugins, so let an open slash menu take Escape first
+            // (it closes the menu; a second Escape finishes editing).
             if (event.key === "Escape") {
+              if (isSlashMenuActive(view.state)) return false;
               saveChangesRef.current();
               onFinish?.();
               return true;

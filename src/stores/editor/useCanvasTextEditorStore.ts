@@ -100,6 +100,8 @@ interface CanvasTextEditorActions {
     variableData: InlineVariable,
     fields?: CollectionField[],
     allFields?: Record<string, CollectionField[]>,
+    /** Badge label to store (e.g. a merge tag's); default: from the field. */
+    label?: string,
   ) => void;
   /** Check if there's a text selection (not just cursor position) */
   hasTextSelection: () => boolean;
@@ -127,6 +129,9 @@ function normalizeAllSelection(editor: Editor): void {
     to: Selection.atEnd(doc).to,
   });
 }
+
+/** A letter or digit in any script (what a variable must not run into). */
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
 
 export const useCanvasTextEditorStore = create<CanvasTextEditorStore>(
   (set, get) => ({
@@ -471,64 +476,31 @@ export const useCanvasTextEditorStore = create<CanvasTextEditorStore>(
       return newKey;
     },
 
-    addFieldVariable: (variableData, fields, allFields) => {
+    addFieldVariable: (variableData, fields, allFields, explicitLabel) => {
       const { editor } = get();
       if (!editor) return;
 
-      // Save current cursor position
-      const { from } = editor.state.selection;
+      // Save current cursor position. A highlighted range is replaced by the
+      // variable, so what follows it starts at `to`.
+      const { from, to } = editor.state.selection;
       const doc = editor.state.doc;
 
-      // Check what's before the cursor
-      let needsSpaceBefore = false;
-      if (from > 0) {
-        const nodeBefore = doc.nodeAt(from - 1);
-        if (nodeBefore) {
-          // Check if it's a variable node
-          if (nodeBefore.type.name === "dynamicVariable") {
-            needsSpaceBefore = true;
-          } else {
-            // Check if it's text that's not a space
-            const charBefore = doc.textBetween(from - 1, from);
-            needsSpaceBefore = Boolean(
-              charBefore && charBefore !== " " && charBefore !== "\n",
-            );
-          }
-        } else {
-          // Check character before cursor
-          const charBefore = doc.textBetween(from - 1, from);
-          needsSpaceBefore = Boolean(
-            charBefore && charBefore !== " " && charBefore !== "\n",
-          );
-        }
-      }
-
-      // Check what's after the cursor
-      let needsSpaceAfter = false;
-      if (from < doc.content.size) {
-        const nodeAfter = doc.nodeAt(from);
-        if (nodeAfter) {
-          // Check if it's a variable node
-          if (nodeAfter.type.name === "dynamicVariable") {
-            needsSpaceAfter = true;
-          } else {
-            // Check if it's text that's not a space
-            const charAfter = doc.textBetween(from, from + 1);
-            needsSpaceAfter = Boolean(
-              charAfter && charAfter !== " " && charAfter !== "\n",
-            );
-          }
-        } else {
-          // Check character at cursor position
-          const charAfter = doc.textBetween(from, from + 1);
-          needsSpaceAfter = Boolean(
-            charAfter && charAfter !== " " && charAfter !== "\n",
-          );
-        }
-      }
+      // A space separates the variable from an adjacent word (a letter or
+      // digit) or another variable, so neither runs into it. Punctuation and
+      // existing spaces stay flush: "Hi {First name}, welcome".
+      const touchesWord = (start: number, end: number): boolean => {
+        if (start < 0 || end > doc.content.size) return false;
+        if (doc.nodeAt(start)?.type.name === "dynamicVariable") return true;
+        return WORD_CHARACTER.test(doc.textBetween(start, end));
+      };
+      const needsSpaceBefore = from > 0 && touchesWord(from - 1, from);
+      // After the cursor, or after the highlighted range it replaces.
+      const needsSpaceAfter =
+        to < doc.content.size && touchesWord(to, to + 1);
 
       // Get label for the variable
-      const label = getVariableLabel(variableData, fields, allFields);
+      const label =
+        explicitLabel ?? getVariableLabel(variableData, fields, allFields);
 
       // Build content to insert
       const contentToInsert: any[] = [];

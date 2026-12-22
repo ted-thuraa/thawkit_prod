@@ -1000,6 +1000,14 @@ export interface Layer {
   // Layer variables (layer collection data & dynamic data for texts, assets, links)
   variables?: LayerVariables;
 
+  /**
+   * Result-page personalization: who sees this section, and per-score-tier
+   * content versions of the blocks inside it. Honoured only on a `section`
+   * directly under `body` on a `result_page`; anywhere else it is inert and
+   * removed on save. All logic lives in `src/lib/personalization`.
+   */
+  personalization?: SectionPersonalization;
+
   interactions?: LayerInteraction[];
   // SSR-only property for resolved collection items
   _collectionItems?: CollectionItemWithValues[];
@@ -1105,6 +1113,60 @@ export interface LayerVariables {
     textDecorationColor?: DesignColorVariable;
     placeholderColor?: DesignColorVariable;
   };
+}
+
+// ─── Result-page personalization ────────────────────────────────────────────
+//
+// Stored on a result-page section (`Layer.personalization`), inside the page's
+// `layers` jsonb, so it autosaves, duplicates and publishes with the section.
+// The section's own layer tree is the default content ("Everyone else"); a
+// tier version is a SPARSE overlay holding only the blocks that differ. Blocks
+// it doesn't mention follow the default, including for tiers added later.
+
+/** The score a rule reads: the overall score or one category's score. */
+export type ScoreRef =
+  | { kind: "overall" }
+  | { kind: "category"; categoryId: string };
+
+/** "Who sees this section?" An absent value means everyone. */
+export type SectionVisibility =
+  | { mode: "nobody" }
+  /** Respondents whose `score` falls in one of `tierIds` (score tier ids). */
+  | { mode: "tiers"; score: ScoreRef; tierIds: string[] };
+
+/** A block's image content (`LayerVariables["image"]`). */
+export type ImageSlotValue = NonNullable<LayerVariables["image"]>;
+
+/**
+ * The content one version gives one block. Each key replaces the matching
+ * `layer.variables` entry wholesale; `null` means "none in this version" (e.g.
+ * the link removed), and a missing key follows the default content.
+ */
+export interface BlockContentOverride {
+  text?: DynamicTextVariable | DynamicRichTextVariable | null;
+  link?: LinkSettings | null;
+  image?: ImageSlotValue | null;
+}
+
+export interface SectionVersion {
+  /** Descendant layer id → that block's overridden content. */
+  blocks: Record<string, BlockContentOverride>;
+}
+
+export interface SectionVersions {
+  /** The score whose tier picks the version. */
+  basedOn: ScoreRef;
+  /**
+   * Score tier id → that tier's own version. A tier without an entry shows
+   * the default content. Entries for tiers deleted since are kept (inactive)
+   * until the user removes them.
+   */
+  byTier: Record<string, SectionVersion>;
+}
+
+export interface SectionPersonalization {
+  visibility?: SectionVisibility;
+  versions?: SectionVersions;
 }
 
 export interface LayerUpdate {
@@ -1287,9 +1349,11 @@ export interface FieldVariable extends VariableType {
     format?: string;
     /**
      * Source of the field data: 'page' for page collection, 'collection' for
-     * collection layer, 'global' for a site-wide global variable.
+     * collection layer, 'global' for a site-wide global variable, 'result'
+     * for a result-page merge tag (field_id is its key, see
+     * `lib/merge-tags/keys.ts`).
      */
-    source?: "page" | "collection" | "global";
+    source?: "page" | "collection" | "global" | "result";
     /** ID of the collection layer this field belongs to (for nested collections) */
     collection_layer_id?: string;
     /**

@@ -14,6 +14,8 @@ import { useGlobalsStore } from "./useGlobalsStore";
 import { useLayerStylesStore } from "./useLayerStylesStore";
 import { usePagesStore } from "./usePagesStore";
 import { useScoreTiersStore } from "./useScoreTiersStore";
+import { useResultPreviewStore } from "./useResultPreviewStore";
+import { useMergeTagStore } from "./useMergeTagStore";
 
 /**
  * The single entry point that turns a server bootstrap payload into editor
@@ -51,6 +53,10 @@ export function hydrateEditorStores(bootstrap: EditorBootstrapContext): void {
   useGlobalsStore.getState().reset();
   // Score tiers (and any unsaved tier edits) belong to the previous funnel.
   useScoreTiersStore.getState().reset();
+  // So does the result-page preview (simulated scores, peek) and the merge
+  // tags built from that funnel.
+  useResultPreviewStore.getState().reset();
+  useMergeTagStore.getState().reset();
   // Cached layer-level CMS data derived from the previous campaign's collections.
   useCollectionLayerStore.getState().clearAllLayerData();
 
@@ -97,6 +103,7 @@ export function hydrateEditorStores(bootstrap: EditorBootstrapContext): void {
   // 4 ── mark ready
   useEditorBootstrapStore.getState().markReady({
     campaignId: bootstrap.campaign.id,
+    funnelName: bootstrap.funnel.name,
     generatedAt: bootstrap.generatedAt,
     sectionErrors,
   });

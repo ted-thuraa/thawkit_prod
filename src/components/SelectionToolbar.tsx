@@ -9,6 +9,15 @@
  * Phase 2: the Edit button toggles the RightPanel drawer (see
  * RightPanelDrawer). The remaining buttons are still display-only.
  *
+ * Result pages append a personalize (◇) button whenever the selection is a
+ * top-level section or sits inside one. It opens that SECTION's Personalize
+ * popover (personalization is section-level), and is filled when the section
+ * already has rules. Other pages never get it.
+ *
+ * Result pages also give text blocks an "Edit text" button that starts
+ * inline editing (like a double-click). Merge tags are then inserted from the
+ * text-formatting toolbar's `{ }` or the slash menu.
+ *
  * Positioning is imperative, like the outlines in SelectionOverlay: the
  * overlay measures the selected element and calls `handle.position(anchor)`
  * from its existing scroll / resize / mutation / zoom pipeline. This keeps
@@ -28,11 +37,14 @@ import {
   ArrowLeft,
   ArrowRight,
   Copy,
+  Diamond,
   Move,
   Pencil,
+  TextCursorInput,
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { usePersonalizeToggle } from "@/hooks/use-personalize-toggle";
 import { useEditorStore } from "@/stores/editor/useEditorStore";
 
 export interface SelectionToolbarAnchor {
@@ -55,6 +67,17 @@ interface SelectionToolbarProps {
   hidden: boolean;
   /** Matches the outline color: green while a UI state (hover, etc.) is active */
   accent: "blue" | "green";
+  /**
+   * Result pages only: the section the personalize (◇) button opens (the
+   * selected section, or the section around the selected block). Null or
+   * absent: no button.
+   */
+  personalizeSectionId?: string | null;
+  /**
+   * Result pages: the selected text block's "Edit text" button (starts
+   * inline editing). Null or absent: no button.
+   */
+  onEditText?: (() => void) | null;
 }
 
 /** Gap between toolbar bottom and the element's outline (outline is 1px). */
@@ -72,6 +95,7 @@ function ToolbarButton({
   pressed,
   pressedClass,
   children,
+  ...rest
 }: {
   label: string;
   hoverClass: string;
@@ -80,9 +104,13 @@ function ToolbarButton({
   pressed?: boolean;
   pressedClass?: string;
   children: React.ReactNode;
-}) {
+} & Omit<
+  React.ComponentPropsWithoutRef<"button">,
+  "onClick" | "children" | "className" | "type"
+>) {
   return (
     <button
+      {...rest}
       type="button"
       aria-label={label}
       aria-pressed={pressed}
@@ -99,11 +127,45 @@ function ToolbarButton({
   );
 }
 
+/** Result pages: opens the section's Personalize popover. */
+function PersonalizeButton({
+  sectionId,
+  hoverClass,
+  pressedClass,
+}: {
+  sectionId: string;
+  hoverClass: string;
+  pressedClass: string;
+}) {
+  const { open, personalized, toggle } = usePersonalizeToggle(sectionId);
+  return (
+    <ToolbarButton
+      label="Personalize section"
+      title={personalized ? "Personalize section (has rules)" : "Personalize section"}
+      hoverClass={hoverClass}
+      onClick={toggle}
+      pressed={open}
+      pressedClass={pressedClass}
+      // The popover ignores outside clicks on its own trigger, so this
+      // button's click is what closes it (instead of close-then-reopen).
+      data-personalize-trigger=""
+    >
+      <Diamond
+        className="size-3"
+        strokeWidth={2.25}
+        fill={personalized ? "currentColor" : "none"}
+      />
+    </ToolbarButton>
+  );
+}
+
 export function SelectionToolbar({
   ref,
   label,
   hidden,
   accent,
+  personalizeSectionId,
+  onEditText,
 }: SelectionToolbarProps) {
   const elRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<SelectionToolbarAnchor | null>(null);
@@ -180,14 +242,17 @@ export function SelectionToolbar({
     [apply],
   );
 
-  // Re-apply when visibility or label (→ toolbar width) changes.
+  // Re-apply when visibility, label or the button set (→ toolbar width) changes.
+  const hasPersonalize = Boolean(personalizeSectionId);
+  const hasEditText = Boolean(onEditText);
   useLayoutEffect(() => {
     hiddenRef.current = hidden;
     apply();
-  }, [hidden, label, apply]);
+  }, [hidden, label, hasPersonalize, hasEditText, apply]);
 
   const isGreen = accent === "green";
   const hoverClass = isGreen ? "hover:bg-black/10" : "hover:bg-white/20";
+  const pressedClass = isGreen ? "bg-black/15" : "bg-white/25";
 
   return (
     <div
@@ -229,10 +294,27 @@ export function SelectionToolbar({
         hoverClass={hoverClass}
         onClick={toggleRightPanel}
         pressed={isRightPanelOpen}
-        pressedClass={isGreen ? "bg-black/15" : "bg-white/25"}
+        pressedClass={pressedClass}
       >
         <Pencil className="size-3" strokeWidth={2.25} />
       </ToolbarButton>
+      {onEditText && (
+        <ToolbarButton
+          label="Edit text"
+          title="Edit text"
+          hoverClass={hoverClass}
+          onClick={onEditText}
+        >
+          <TextCursorInput className="size-3" strokeWidth={2.25} />
+        </ToolbarButton>
+      )}
+      {personalizeSectionId && (
+        <PersonalizeButton
+          sectionId={personalizeSectionId}
+          hoverClass={hoverClass}
+          pressedClass={pressedClass}
+        />
+      )}
     </div>
   );
 }

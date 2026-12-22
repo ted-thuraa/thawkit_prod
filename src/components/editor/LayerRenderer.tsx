@@ -126,6 +126,11 @@ import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
 import { useAssetsStore } from "@/stores/editor/useAssetsStore";
 import { useColorVariablesStore } from "@/stores/editor/useColorVariablesStore";
 import { useGlobalsStore } from "@/stores/editor/useGlobalsStore";
+import {
+  EMPTY_MERGE_TAG_VALUES,
+  useMergeTagStore,
+} from "@/stores/editor/useMergeTagStore";
+import { textUsesMergeTags } from "@/lib/merge-tags/binding";
 import { ShimmerSkeleton } from "@/components/ui/shimmer-skeleton";
 import {
   combineBgValues,
@@ -137,6 +142,7 @@ import LoadMoreCollection from "@/components/LoadMoreCollection";
 import FilterableCollection from "@/components/FilterableCollection";
 import LocaleSelector from "@/components/layers/LocaleSelector";
 import { usePagesStore } from "@/stores/editor/usePagesStore";
+import { isLayerEditBlocked } from "@/stores/editor/apply-editor-layer-update";
 import { useSettingsStore } from "@/stores/editor/useSettingsStore";
 import {
   generateLinkHref,
@@ -635,6 +641,26 @@ const LayerItemImpl: React.FC<{
   const collectionLayerData = useMemo(
     () => mergeGlobalsIntoFieldData(baseCollectionLayerData, globalsData),
     [baseCollectionLayerData, globalsData],
+  );
+  // Result-page merge tags: a layer whose text uses one resolves it from the
+  // editor's sample values. Only such layers subscribe (every other layer
+  // gets a stable empty object), and the values join this layer's own text
+  // data, never `sharedRendererProps`, so a simulator tick re-renders just
+  // the layers that show a tag.
+  const layerTextVariable = layer.variables?.text;
+  const usesMergeTags = useMemo(
+    () => textUsesMergeTags(layerTextVariable),
+    [layerTextVariable],
+  );
+  const mergeTagValues = useMergeTagStore((state) =>
+    usesMergeTags ? state.values : EMPTY_MERGE_TAG_VALUES,
+  );
+  const textResolutionData = useMemo(
+    () =>
+      mergeTagValues === EMPTY_MERGE_TAG_VALUES
+        ? collectionLayerData
+        : { ...collectionLayerData, ...mergeTagValues },
+    [collectionLayerData, mergeTagValues],
   );
   // Layer-specific data map for resolving fields with collection_layer_id
   // Merge SSR-embedded map with prop from parent (SSR data takes precedence)
@@ -1399,7 +1425,7 @@ const LayerItemImpl: React.FC<{
             : textVariable;
           return renderRichText(
             variable as any,
-            collectionLayerData,
+            textResolutionData,
             pageCollectionItemData || undefined,
             layer.textStyles,
             useSpanForParagraphs,
@@ -1442,7 +1468,7 @@ const LayerItemImpl: React.FC<{
             : richTextValue;
           return renderRichText(
             variable as any,
-            collectionLayerData,
+            textResolutionData,
             pageCollectionItemData || undefined,
             layer.textStyles,
             useSpanForParagraphs,
@@ -1480,7 +1506,7 @@ const LayerItemImpl: React.FC<{
         : textVariable;
       return renderRichText(
         variable as any,
-        collectionLayerData,
+        textResolutionData,
         pageCollectionItemData || undefined,
         layer.textStyles,
         useSpanForParagraphs,
@@ -1503,7 +1529,7 @@ const LayerItemImpl: React.FC<{
         if (content.includes("<ycode-inline-variable>")) {
           return resolveInlineVariablesFromData(
             content,
-            collectionLayerData,
+            textResolutionData,
             pageCollectionItemData ?? undefined,
             timezone,
             effectiveLayerDataMap,
@@ -2330,8 +2356,14 @@ const LayerItemImpl: React.FC<{
   const isLocalizingLayer = !!(currentLocale && !currentLocale.is_default);
 
   const startEditing = (clickX?: number, clickY?: number) => {
-    // Enable inline editing for text layers (both rich text and plain text)
-    if (textEditable && isEditMode && !isLocalizingLayer) {
+    // Enable inline editing for text layers (both rich text and plain text).
+    // Result pages: a section being peeked at (version pill) is view-only.
+    if (
+      textEditable &&
+      isEditMode &&
+      !isLocalizingLayer &&
+      !isLayerEditBlocked(layer.id)
+    ) {
       setEditingLayerId(layer.id);
       // Clear sublayer selection when entering edit mode
       useEditorStore.getState().setActiveSublayerIndex(null);

@@ -216,7 +216,11 @@ export function hasLinkOrComponent(node: any): boolean {
   return false;
 }
 
-/** Extract the first CMS field binding from Tiptap JSON content (dynamicVariable node with type 'field'). */
+/**
+ * Extract the first CMS field binding from Tiptap JSON content (dynamicVariable
+ * node with type 'field'). Result-page merge tags (`source: "result"`) are not
+ * CMS bindings and are skipped.
+ */
 export function getCmsFieldBinding(
   node: any,
 ): {
@@ -230,7 +234,11 @@ export function getCmsFieldBinding(
   if (!node || typeof node !== "object") return null;
   if (node.type === "dynamicVariable") {
     const variable = node.attrs?.variable;
-    if (variable?.type === "field" && variable.data?.field_id) {
+    if (
+      variable?.type === "field" &&
+      variable.data?.field_id &&
+      variable.data.source !== "result"
+    ) {
       return {
         field_id: variable.data.field_id,
         label: node.attrs?.label,
@@ -293,11 +301,17 @@ export function hasAnyTextOrVariable(doc: any): boolean {
   return walk(doc.content);
 }
 
-/** Check if Tiptap JSON content contains components or inline variables (non-editable on canvas). */
+/**
+ * Check if Tiptap JSON content contains components or inline variables
+ * (non-editable on canvas). Result-page merge tags don't count: the inline
+ * editor shows them as badges and inserts them itself.
+ */
 export function hasComponentOrVariable(node: any): boolean {
   if (!node || typeof node !== "object") return false;
   if (node.type === "richTextComponent") return true;
-  if (node.type === "dynamicVariable") return true;
+  if (node.type === "dynamicVariable") {
+    return node.attrs?.variable?.data?.source !== "result";
+  }
   if (Array.isArray(node.content)) {
     return node.content.some(hasComponentOrVariable);
   }

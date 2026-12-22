@@ -14,6 +14,7 @@ import {
   formatNumberWithPreset,
 } from "@/lib/variable-format-utils";
 import { PAGINATION_VARIABLE_LABELS } from "@/lib/pagination-text-utils";
+import { describeMergeTagKey } from "@/lib/merge-tags/keys";
 
 /**
  * Format a field value for display based on field type
@@ -123,6 +124,12 @@ export function resolveFieldFromSources(
     );
   }
 
+  // Result-page merge tag: the field id is a merge-tag key. The canvas merges
+  // the sample values into the text's own data (never page data).
+  if (source === "result") {
+    return collectionItemData?.[fieldId];
+  }
+
   // Page source - use page data only
   if (source === "page") {
     return pageCollectionItemData?.[fieldId];
@@ -152,6 +159,11 @@ export function getVariableLabel(
   fields?: CollectionField[],
   allFields?: Record<string, CollectionField[]>,
 ): string {
+  // Result-page merge tags aren't CMS fields: describe the key itself
+  // (badges normally carry the label baked in when the tag was inserted).
+  if (variable.type === "field" && variable.data?.source === "result") {
+    return describeMergeTagKey(variable.data.field_id ?? "");
+  }
   if (variable.type === "field" && variable.data?.field_id) {
     const rootField = fields?.find((f) => f.id === variable.data.field_id);
     const relationships = variable.data.relationships || [];

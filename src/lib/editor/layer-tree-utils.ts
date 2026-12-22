@@ -1,6 +1,7 @@
 // path: src/lib/editor/layer-tree-utils.ts
 
 import type { Layer, LayerInteraction } from "@/types/funnel";
+import { remapPersonalizationIds } from "@/lib/personalization/integrity";
 
 /**
  * ─────────────────────────────────────────────────────────────────────────
@@ -288,7 +289,8 @@ export function regenerateIdsWithInteractionRemapping(layer: Layer): Layer {
     return updated;
   };
 
-  return remapInteractions(layerWithNewIds);
+  // Result-page section versions are keyed by block id: follow the new ids.
+  return remapPersonalizationIds(remapInteractions(layerWithNewIds), idMap);
 }
 
 interface ParentAndIndex {

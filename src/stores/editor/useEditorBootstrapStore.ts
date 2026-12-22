@@ -23,6 +23,8 @@ export type BootstrapSectionName = "assets" | "collections" | "globals";
 interface EditorBootstrapState {
   status: "idle" | "ready";
   campaignId: string | null;
+  /** The funnel's name (result-page merge tags show it as the scorecard name). */
+  funnelName: string | null;
   generatedAt: string | null;
   /** Optional sections that failed to load, with the generic server message. */
   sectionErrors: Partial<Record<BootstrapSectionName, string>>;
@@ -31,6 +33,7 @@ interface EditorBootstrapState {
 interface EditorBootstrapActions {
   markReady: (params: {
     campaignId: string;
+    funnelName?: string | null;
     generatedAt: string;
     sectionErrors: Partial<Record<BootstrapSectionName, string>>;
   }) => void;
@@ -40,6 +43,7 @@ interface EditorBootstrapActions {
 const initialState: EditorBootstrapState = {
   status: "idle",
   campaignId: null,
+  funnelName: null,
   generatedAt: null,
   sectionErrors: {},
 };
@@ -48,8 +52,8 @@ export const useEditorBootstrapStore = create<
   EditorBootstrapState & EditorBootstrapActions
 >((set) => ({
   ...initialState,
-  markReady: ({ campaignId, generatedAt, sectionErrors }) =>
-    set({ status: "ready", campaignId, generatedAt, sectionErrors }),
+  markReady: ({ campaignId, funnelName = null, generatedAt, sectionErrors }) =>
+    set({ status: "ready", campaignId, funnelName, generatedAt, sectionErrors }),
   reset: () => set(initialState),
 }));
 

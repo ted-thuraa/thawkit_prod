@@ -41,6 +41,7 @@ import { useFontsStore } from "@/stores/editor/useFontsStore";
 import { useColorVariablesStore } from "@/stores/editor/useColorVariablesStore";
 import { usePagesStore } from "@/stores/editor/usePagesStore";
 import { useSettingsStore } from "@/stores/editor/useSettingsStore";
+import { useResultPersonalization } from "@/hooks/use-result-personalization";
 
 import {
   applyCmsTranslations,
@@ -164,6 +165,12 @@ interface CanvasProps {
   availableLocales?: Locale[];
   /** Translation map for the current locale (keyed by translatable key) */
   translations?: Record<string, Translation> | null;
+  /**
+   * Result pages only: show the page as the previewed respondent sees it
+   * (section visibility rules and tier versions, see
+   * `useResultPersonalization`). Leave unset for every other page type.
+   */
+  personalizeResultPage?: boolean;
 }
 
 /**
@@ -364,6 +371,7 @@ const Canvas = React.memo(
     currentLocale,
     availableLocales,
     translations,
+    personalizeResultPage = false,
   }: CanvasProps) {
     // Refs
     const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -441,6 +449,15 @@ const Canvas = React.memo(
       editingComponentId,
     ]);
 
+    // Result pages: the previewed respondent's view (tier versions applied;
+    // sections they can't see are hidden below, yet stay selectable). Every
+    // other page type passes straight through.
+    const personalization = useResultPersonalization(
+      localizedLayers,
+      personalizeResultPage,
+    );
+    const canvasLayers = personalization.layers;
+
     // Enrich page collection item data with reference field dotted keys
     // so variables like "refFieldId.targetFieldId" resolve on canvas.
     // Stabilize the reference: collectionItems gets a new ref whenever ANY collection changes,
@@ -505,11 +522,14 @@ const Canvas = React.memo(
     // inside LayerRenderer instead.
     const editorHiddenLayerIds = useMemo(() => {
       const hiddenMap = collectEditorHiddenLayerIds(resolvedLayers);
+      // Sections the previewed respondent can't see: hidden on every
+      // breakpoint ([]), revealed while they or a descendant are selected.
+      personalization.hiddenSectionIds.forEach((id) => hiddenMap.set(id, []));
       if (forceVisibleLayerIds && forceVisibleLayerIds.length > 0) {
         forceVisibleLayerIds.forEach((id) => hiddenMap.delete(id));
       }
       return hiddenMap;
-    }, [resolvedLayers, forceVisibleLayerIds]);
+    }, [resolvedLayers, forceVisibleLayerIds, personalization.hiddenSectionIds]);
 
     // Handle layer click with component resolution
     const handleLayerClick = useCallback(
@@ -732,7 +752,7 @@ const Canvas = React.memo(
 
       rootRef.current.render(
         <CanvasContent
-          layers={localizedLayers}
+          layers={canvasLayers}
           selectedLayerId={selectedLayerId}
           hoveredLayerId={hoveredLayerId}
           pageId={pageId}
@@ -758,7 +778,7 @@ const Canvas = React.memo(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
       iframeReady,
-      localizedLayers,
+      canvasLayers,
       editingComponentId,
       editingComponentVariables,
       pageId,
@@ -1138,7 +1158,7 @@ const Canvas = React.memo(
       iframeReady,
       onContentHeightChange,
       onContentWidthChange,
-      localizedLayers,
+      canvasLayers,
       referenceViewportHeight,
       breakpoint,
     ]);

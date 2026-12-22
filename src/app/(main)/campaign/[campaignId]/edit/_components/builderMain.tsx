@@ -28,12 +28,14 @@ import {
   useEditorBootstrapStore,
 } from "@/stores/editor/useEditorBootstrapStore";
 import { hydrateEditorStores } from "@/stores/editor/hydrate-editor-stores";
+import { applyEditorLayerUpdate } from "@/stores/editor/apply-editor-layer-update";
 import { usePageAutosaveLifecycle } from "@/hooks/use-page-autosave-lifecycle";
 import { useUnsavedSettingsGuard } from "@/hooks/use-unsaved-settings-guard";
 import LeftPanel from "./LeftPanel";
 import RightPanelDrawer from "./RightPanelDrawer";
 import EditorToolbar from "./EditorToolbar";
 import EditorCenterCanvas from "./EditorCanvas";
+import { ResultPreviewBar } from "./result/ResultPreviewBar";
 import CollectionsSidebar from "./CMS/collectionsSidebar";
 import CmsContentEditor from "./CMS/cmsContentEditor";
 import SettingsView from "./Settings/SettingsView";
@@ -349,7 +351,8 @@ export function CampaignEditorMain({
       } else {
         const pageId = useEditorStore.getState().currentPageId;
         if (pageId) {
-          usePagesStore.getState().updateLayer(pageId, layerId, updates);
+          // Result pages route content edits to the previewed tier's version.
+          applyEditorLayerUpdate(pageId, layerId, updates);
         }
       }
     },
@@ -394,7 +397,17 @@ export function CampaignEditorMain({
             disabled={urlState.isEditing}
           />
         }
-        toolbar={<EditorToolbar />}
+        toolbar={
+          // Result pages stack the "viewing as" bar above the toolbar, so
+          // the simulator opens upward and both stay put while the canvas
+          // scrolls.
+          <div className="flex flex-col items-center gap-2">
+            {activePage.pageType === "result_page" && (
+              <ResultPreviewBar pageId={activePage.id} />
+            )}
+            <EditorToolbar />
+          </div>
+        }
       >
         {/* CANVAS SLOT — sits behind the floating panels and fills the whole
           area, so the mounted component must size itself `h-full w-full`. */}

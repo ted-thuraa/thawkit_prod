@@ -69,6 +69,9 @@ import { getBlockName } from "@/lib/templates/blocks";
 //import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
 import { MULTI_ASSET_COLLECTION_ID } from "@/lib/collection-field-utils";
 import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
+import { useFunnelScoringModel } from "@/hooks/use-funnel-scoring-model";
+import type { ScoringCategory } from "@/lib/scoring/compute-scores";
+import { LayersPersonalizationBadge } from "./result/LayersPersonalizationBadge";
 const ROW_HEIGHT = 32;
 
 /** `updateLayerProps(layers, layerId, updates)` — thin convenience wrapper around `updateLayerInTree` for a plain-object merge (the common case: rename, toggle a setting). */
@@ -250,6 +253,12 @@ interface LayerTreeStoreValues {
   >["fields"];
   editingComponentId: string | null;
   activeUIState: string;
+  /** Result page (not editing a component): personalized sections get a badge. */
+  isResultPage: boolean;
+  /** The funnel's categories (result pages only), for the badge's tooltip. */
+  resultCategories: readonly ScoringCategory[];
+  /** All category collections have loaded (so a missing category is gone). */
+  resultCategoriesLoaded: boolean;
 }
 
 const LayerTreeStoreContext = React.createContext<LayerTreeStoreValues>(null!);
@@ -427,8 +436,19 @@ const LayerRow = React.memo(function LayerRow({
     fieldsByCollectionId,
     editingComponentId,
     activeUIState,
+    isResultPage,
+    resultCategories,
+    resultCategoriesLoaded,
   } = React.useContext(LayerTreeStoreContext);
   const isStateActive = activeUIState !== "neutral";
+
+  // Result pages: personalization lives on top-level sections only.
+  const sectionPersonalization =
+    isResultPage &&
+    node.layer.name === "section" &&
+    (node.parentId === "body" || node.parentId === null)
+      ? node.layer.personalization
+      : undefined;
 
   const dndInfo = React.useContext(DndInfoContext);
   const { attributes, listeners, setRowElement } = dndInfo.current;
@@ -944,6 +964,13 @@ const LayerRow = React.memo(function LayerRow({
                   } as React.CSSProperties
                 }
               >
+                {sectionPersonalization && !isRenaming && (
+                  <LayersPersonalizationBadge
+                    personalization={sectionPersonalization}
+                    categories={resultCategories}
+                    categoriesLoaded={resultCategoriesLoaded}
+                  />
+                )}
                 {node.id !== "body" && !isRenaming && (
                   <button
                     onClick={(e) => {
@@ -1178,20 +1205,46 @@ export default function LayersTree({
   //   return !!(locale && !locale.is_default);
   // });
 
+  const pages = usePagesStore((state) => state.pages);
+  const currentPage = useMemo(
+    () => pages.find((p) => p.id === pageId),
+    [pages, pageId],
+  );
+
+  // Result pages: the badge names a rule's category. Other pages load nothing.
+  // Keyed by content: the model is rebuilt whenever any collection data loads,
+  // and a new array here would re-render every row through the context.
+  const isResultPage =
+    !editingComponentId && currentPage?.pageType === "result_page";
+  const resultModel = useFunnelScoringModel(isResultPage);
+  const resultCategoriesKey = JSON.stringify(resultModel.categories);
+  const resultCategories = useMemo<ScoringCategory[]>(
+    () => JSON.parse(resultCategoriesKey) as ScoringCategory[],
+    [resultCategoriesKey],
+  );
+  // Until every category collection has loaded, a category rule can't be
+  // told apart from one whose category was deleted.
+  const resultCategoriesLoaded = resultModel.status === "ready";
+
   const layerTreeStoreValues = useMemo<LayerTreeStoreValues>(
     () => ({
       collections,
       fieldsByCollectionId,
       editingComponentId,
       activeUIState,
+      isResultPage,
+      resultCategories,
+      resultCategoriesLoaded,
     }),
-    [collections, fieldsByCollectionId, editingComponentId, activeUIState],
-  );
-
-  const pages = usePagesStore((state) => state.pages);
-  const currentPage = useMemo(
-    () => pages.find((p) => p.id === pageId),
-    [pages, pageId],
+    [
+      collections,
+      fieldsByCollectionId,
+      editingComponentId,
+      activeUIState,
+      isResultPage,
+      resultCategories,
+      resultCategoriesLoaded,
+    ],
   );
 
   const selectedLayerIds = storeSelectedLayerIds;

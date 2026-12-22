@@ -51,6 +51,7 @@
     "@tiptap/extension-text": "^3.31.4",
     "@tiptap/extension-underline": "^3.31.4",
     "@tiptap/react": "^3.31.4",
+    "@tiptap/suggestion": "^3.31.4",
     "@uploadthing/react": "^7.3.3",
     "better-auth": "^1.7.5",
     "class-variance-authority": "^0.7.1",

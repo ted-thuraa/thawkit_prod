@@ -30,6 +30,7 @@ import {
   type FieldGroup,
 } from "@/lib/collection-field-utils";
 import { getVariableLabel } from "@/lib/cms-variables-utils";
+import { isMergeTagVariable } from "@/lib/merge-tags/binding";
 import type { CollectionField } from "@/types/funnel";
 import VariableFormatSelector from "@/app/(main)/campaign/[campaignId]/edit/_components/VariableFormatSelector";
 
@@ -56,6 +57,9 @@ function resolveLiveLabel(
   node: { attrs: Record<string, any> },
 ): string {
   const variable = node.attrs.variable;
+  // Result-page merge tags aren't CMS fields: keep the label baked in when
+  // the tag was inserted.
+  if (isMergeTagVariable(variable)) return getDynamicVariableLabel(node);
   if (variable?.type === "field" && variable.data?.field_id) {
     const ctx = editor.storage?.richTextComponent?.editorContext as
       | {
@@ -89,6 +93,7 @@ function resolveLiveFieldType(
   node: { attrs: Record<string, any> },
 ): string | undefined {
   const variable = node.attrs.variable;
+  if (isMergeTagVariable(variable)) return variable.data.field_type;
   if (variable?.type === "field" && variable.data?.field_id) {
     const ctx = editor.storage?.richTextComponent?.editorContext as
       | { fieldGroups?: FieldGroup[] }
@@ -106,6 +111,13 @@ function resolveLiveFieldType(
   }
   return variable?.data?.field_type;
 }
+
+/** A canvas merge tag: exactly the surrounding text's font, kept on one line. */
+const MERGE_TAG_TOKEN_STYLE: React.CSSProperties = {
+  font: "inherit",
+  color: "inherit",
+  whiteSpace: "nowrap",
+};
 
 const VARIANT_CONFIG = {
   sidebar: {
@@ -133,8 +145,13 @@ export function createDynamicVariableNodeView(variant: VariableViewVariant) {
     },
     addNodeView() {
       return ({ node: initialNode, getPos, editor }) => {
+        // Result-page merge tags on the canvas read as plain inline tokens in
+        // the text's own font ("…for {First name} today"), without badge
+        // padding or a delete button (Backspace removes them like a word).
+        const isCanvasMergeTag =
+          variant === "canvas" && isMergeTagVariable(initialNode.attrs.variable);
         const container = document.createElement("span");
-        container.className = "inline-block";
+        container.className = isCanvasMergeTag ? "" : "inline-block";
         container.contentEditable = "false";
 
         const storage = (editor.storage as unknown as Record<string, unknown>)
@@ -209,9 +226,33 @@ export function createDynamicVariableNodeView(variant: VariableViewVariant) {
           )
             ? storedFormat
             : getDefaultFormatId(fieldType);
+          // Merge tags read as raw tokens while editing: "{First name}".
+          const displayLabel = isMergeTagVariable(variable)
+            ? `{${label}}`
+            : label;
+          if (isCanvasMergeTag) {
+            const token = (
+              <span style={MERGE_TAG_TOKEN_STYLE}>{displayLabel}</span>
+            );
+            root.render(
+              editor.isEditable && isFormattable ? (
+                <VariableFormatSelector
+                  fieldType={fieldType}
+                  currentFormat={currentFormat}
+                  onFormatChange={handleFormatChange}
+                  variant={config.formatSelectorVariant}
+                >
+                  {token}
+                </VariableFormatSelector>
+              ) : (
+                token
+              ),
+            );
+            return;
+          }
           const badgeContent = (
             <Badge variant={config.badgeVariant}>
-              <span>{label}</span>
+              <span>{displayLabel}</span>
               {editor.isEditable && isFormattable && (
                 <Icon name="chevronDown" className="size-2 opacity-60" />
               )}
@@ -256,6 +297,18 @@ export function createDynamicVariableNodeView(variant: VariableViewVariant) {
 
         return {
           dom: container,
+          // A selected merge-tag token gets a faint highlight (no spacing).
+          ...(isCanvasMergeTag && {
+            selectNode: () => {
+              container.style.backgroundColor =
+                "color-mix(in srgb, currentColor 15%, transparent)";
+              container.style.borderRadius = "2px";
+            },
+            deselectNode: () => {
+              container.style.backgroundColor = "";
+              container.style.borderRadius = "";
+            },
+          }),
           update: (updatedNode) => {
             if (updatedNode.type.name !== "dynamicVariable") return false;
             currentNode = updatedNode;

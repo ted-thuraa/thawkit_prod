@@ -53,6 +53,7 @@ import {
   findLayerById,
   getLayerCmsFieldBinding,
   isRichTextLayer,
+  isTextEditable,
   removeRichTextSublayer,
   updateLayerProps,
 } from "@/lib/layer-utils";
@@ -68,6 +69,11 @@ import {
 } from "@/lib/collection-field-utils";
 import { useGlobalsStore } from "@/stores/editor/useGlobalsStore";
 import TextSelectionToolbar from "./TextSelectionToolbar";
+import SlashMenu from "./SlashMenu";
+import { PersonalizePopover } from "./result/PersonalizePopover";
+import { locateInSection } from "@/lib/personalization/model";
+import { MergeTagCatalogSync } from "@/hooks/use-merge-tag-catalog-sync";
+import { applyEditorLayerUpdate } from "@/stores/editor/apply-editor-layer-update";
 import { getRichTextValue } from "@/lib/tiptap-utils";
 import { useCanvasDropDetection } from "@/hooks/use-canvas-drop-detection";
 import { useCanvasSiblingReorder } from "@/hooks/use-canvas-sibling-reorder";
@@ -827,6 +833,28 @@ const EditorCenterCanvas = React.memo(function EditorCenterCanvas({
   const pageLayers = usePagesStore(selectPageLayers(currentPageId));
   const layers = pageLayers ?? EMPTY_LAYERS;
 
+  // Result-page personalization (never while editing a component). Gates the
+  // canvas step, the toolbar's ◇ button and the Personalize popover.
+  const isPersonalizablePage =
+    !editingComponentId && currentPage?.pageType === "result_page";
+  // The section the toolbar's ◇ opens: the selected section, or the section
+  // around the selected block.
+  const personalizeSectionId = useMemo(
+    () =>
+      isPersonalizablePage && selectedLayerId
+        ? (locateInSection(layers, selectedLayerId)?.section.id ?? null)
+        : null,
+    [isPersonalizablePage, selectedLayerId, layers],
+  );
+  // Merge tags (spec §4–5): text blocks get "Edit text"; the catalog is kept
+  // by <MergeTagCatalogSync> below (it re-renders on every slider tick, so
+  // it isn't a hook here).
+  const selectedTextEditable = useMemo(() => {
+    if (!isPersonalizablePage || !selectedLayerId) return false;
+    const layer = findLayerById(layers, selectedLayerId);
+    return layer ? isTextEditable(layer) : false;
+  }, [isPersonalizablePage, selectedLayerId, layers]);
+
   // Check if canvas is empty (only Body layer with no children)
   const isCanvasEmpty = useMemo(() => {
     if (layers?.length === 0) return false; // No layers at all - handled separately
@@ -1237,10 +1265,11 @@ const EditorCenterCanvas = React.memo(function EditorCenterCanvas({
       if (selectedLocale && !selectedLocale.is_default) return;
 
       if (currentPageId) {
-        updateLayer(currentPageId, layerId, updates);
+        // Result pages route content edits to the previewed tier's version.
+        applyEditorLayerUpdate(currentPageId, layerId, updates);
       }
     },
-    [editingComponentId, currentPageId, updateLayer, selectedLocale],
+    [currentPageId, selectedLocale],
   );
 
   const handleCanvasDeleteLayer = useCallback(() => {
@@ -1531,6 +1560,9 @@ const EditorCenterCanvas = React.memo(function EditorCenterCanvas({
     <div className="flex h-full w-full min-w-0 flex-col relative">
       {/* Top Bar */}
 
+      {/* Result pages: keeps the merge-tag catalog current (renders nothing) */}
+      <MergeTagCatalogSync enabled={isPersonalizablePage} />
+
       {/* Canvas Area */}
       <div
         ref={canvasContainerRef}
@@ -1549,6 +1581,23 @@ const EditorCenterCanvas = React.memo(function EditorCenterCanvas({
               activeSublayerIndex={activeSublayerIndex}
               activeListItemIndex={activeListItemIndex}
               selectedLayerLabel={selectedLayerName}
+              personalizeSectionId={personalizeSectionId}
+              mergeTagsEnabled={isPersonalizablePage}
+              selectedTextEditable={selectedTextEditable}
+            />
+          )}
+
+        {/* Result pages: the section's Personalize popover (opened by ◇) */}
+        {!isPreviewMode &&
+          (activeSidebarTab !== "pages" || !isLeftPanelOpen) &&
+          canvasIframeElement &&
+          isPersonalizablePage &&
+          currentPageId && (
+            <PersonalizePopover
+              pageId={currentPageId}
+              iframeElement={canvasIframeElement}
+              containerElement={scrollContainerRef.current}
+              zoom={zoom}
             />
           )}
 
@@ -1568,6 +1617,20 @@ const EditorCenterCanvas = React.memo(function EditorCenterCanvas({
               allFields={collectionFieldsFromStore}
               collections={textToolbarCollections}
               isInsideCollectionLayer={textToolbarInsideCollection}
+            />
+          )}
+
+        {/* "/" command menu - opens under a typed slash while a text layer
+            is being edited inline */}
+        {!isPreviewMode &&
+          (activeSidebarTab !== "pages" || !isLeftPanelOpen) &&
+          canvasIframeElement && (
+            <SlashMenu
+              iframeElement={canvasIframeElement}
+              containerElement={scrollContainerRef.current}
+              zoom={zoom}
+              editingLayer={textToolbarLayer}
+              onLayerUpdate={handleCanvasLayerUpdate}
             />
           )}
 
@@ -1743,6 +1806,7 @@ const EditorCenterCanvas = React.memo(function EditorCenterCanvas({
                           }
                           zoom={zoom}
                           referenceViewportHeight={defaultCanvasHeight}
+                          personalizeResultPage={isPersonalizablePage}
                         />
 
                         {/* Drop indicator overlay - subscribes to store directly */}

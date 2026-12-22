@@ -2,7 +2,8 @@
  * Text selection anchor helpers
  *
  * Geometry for the floating text-formatting toolbar that appears under a
- * highlighted range of text inside the canvas iframe.
+ * highlighted range of text inside the canvas iframe, and for the slash menu
+ * that opens under a typed "/".
  *
  * The canvas is an iframe that is scaled with `transform: scale(zoom / 100)`.
  * Rects measured *inside* the iframe (Range / ProseMirror coords) are reported
@@ -124,6 +125,87 @@ export function placeToolbar(
   const left = clamp(centred, edge, maxLeft);
 
   return { top, left, placement };
+}
+
+export interface MenuPlacement {
+  /** Top-left of the menu, in container coordinates (px). */
+  top: number;
+  left: number;
+  /** Height the menu may use. Below its natural height, the menu scrolls. */
+  maxHeight: number;
+  /** Which side of the anchor the menu ended up on. */
+  placement: "below" | "above";
+}
+
+/** Gap between the anchor text and a dropdown menu (px). */
+export const MENU_GAP = 6;
+/** A menu that fits on neither side is never squeezed below this (px). */
+export const MENU_MIN_HEIGHT = 96;
+
+/**
+ * Decide where a dropdown menu (e.g. the slash menu) goes relative to the
+ * text it belongs to. Unlike the toolbar it is left-aligned to the anchor, so
+ * it starts under the "/" the user typed.
+ *
+ * - Below when the whole menu fits below; otherwise above when it fits there.
+ * - When it fits on neither side, the roomier side wins (below on a tie) and
+ *   `maxHeight` shrinks to that space so the list scrolls instead of leaving
+ *   the canvas, but never below `MENU_MIN_HEIGHT` (or the menu's own height).
+ * - Always clamped inside the container's edges.
+ * - Returns `null` when the anchor is scrolled out of view.
+ */
+export function placeMenu(
+  anchor: Rect,
+  menu: Size,
+  bounds: Size,
+  options: { gap?: number; edge?: number; minHeight?: number } = {},
+): MenuPlacement | null {
+  const gap = options.gap ?? MENU_GAP;
+  const edge = options.edge ?? TOOLBAR_EDGE;
+  const minHeight = Math.min(menu.height, options.minHeight ?? MENU_MIN_HEIGHT);
+
+  const anchorBottom = anchor.top + anchor.height;
+  const anchorRight = anchor.left + anchor.width;
+
+  if (
+    anchorBottom < 0 ||
+    anchor.top > bounds.height ||
+    anchorRight < 0 ||
+    anchor.left > bounds.width
+  ) {
+    return null;
+  }
+
+  const spaceBelow = bounds.height - edge - (anchorBottom + gap);
+  const spaceAbove = anchor.top - gap - edge;
+
+  let placement: MenuPlacement["placement"];
+  let maxHeight: number;
+  if (spaceBelow >= menu.height) {
+    placement = "below";
+    maxHeight = menu.height;
+  } else if (spaceAbove >= menu.height) {
+    placement = "above";
+    maxHeight = menu.height;
+  } else {
+    placement = spaceBelow >= spaceAbove ? "below" : "above";
+    maxHeight = Math.max(
+      minHeight,
+      placement === "below" ? spaceBelow : spaceAbove,
+    );
+  }
+
+  const rawTop =
+    placement === "below" ? anchorBottom + gap : anchor.top - gap - maxHeight;
+  const maxTop = Math.max(edge, bounds.height - maxHeight - edge);
+  const maxLeft = Math.max(edge, bounds.width - menu.width - edge);
+
+  return {
+    top: clamp(rawTop, edge, maxTop),
+    left: clamp(anchor.left, edge, maxLeft),
+    maxHeight,
+    placement,
+  };
 }
 
 /**

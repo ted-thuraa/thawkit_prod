@@ -8,9 +8,13 @@
  * store's draft and are saved explicitly; see useScoreTiersStore for the
  * draft / save / conflict model and lib/scoring/score-tier-edits.ts for how
  * each edit keeps the ranges covering 0–100.
+ *
+ * Removing a tier that result pages use (section rules or versions) shows
+ * where, and what saving does to them (`findResultPageUsage`).
  */
 
 import { useId, useMemo, useState } from "react";
+import { TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -43,6 +47,12 @@ import {
   selectHasUnsavedScoreTiers,
   useScoreTiersStore,
 } from "@/stores/editor/useScoreTiersStore";
+import { EMPTY_LAYERS, usePagesStore } from "@/stores/editor/usePagesStore";
+import {
+  findResultPageUsage,
+  summarizeResultPageUsage,
+  type UsageSummary,
+} from "@/lib/personalization/usage";
 import TierColorPicker from "./TierColorPicker";
 
 type IssueMap = Map<string, ScoreTierIssue>;
@@ -129,7 +139,20 @@ interface TierRowProps {
   issues: IssueMap;
   issueIdPrefix: string;
   removable: boolean;
+  /** Where result pages use this tier, if anywhere. */
+  usage: UsageSummary | undefined;
   onEdit: (update: (tiers: ScoreTier[]) => ScoreTier[]) => void;
+}
+
+/** "2 sections on Results and Agency results". */
+function describeTierUsage(usage: UsageSummary): string {
+  const sections = `${usage.ruleSections} section${usage.ruleSections === 1 ? "" : "s"}`;
+  const pages = usage.pageNames.map((name) => name || "Untitled page");
+  const on =
+    pages.length <= 1
+      ? pages[0]
+      : `${pages.slice(0, -1).join(", ")} and ${pages[pages.length - 1]}`;
+  return on ? `${sections} on ${on}` : sections;
 }
 
 function TierRow({
@@ -139,6 +162,7 @@ function TierRow({
   issues,
   issueIdPrefix,
   removable,
+  usage,
   onEdit,
 }: TierRowProps) {
   const name = tier.label.trim() || `Tier ${index + 1}`;
@@ -224,6 +248,12 @@ function TierRow({
             {removable
               ? "Remove — the tier above takes over this range"
               : "The first tier can't be removed"}
+            {removable && usage && (
+              <>
+                <br />
+                Result pages use it: {describeTierUsage(usage)}.
+              </>
+            )}
           </TooltipContent>
         </Tooltip>
       </td>
@@ -247,6 +277,32 @@ export default function ScoreTiersSettings() {
   const issueMap = useMemo(() => indexIssues(issues), [issues]);
   const canSave = isDirty && issues.length === 0 && !isSaving;
   const canAdd = canAddScoreTier(tiers);
+
+  // Where result pages use each saved tier (rules and versions), from every
+  // page's working layers, unsaved edits included.
+  const savedTiers = useScoreTiersStore((s) => s.tiers);
+  const pages = usePagesStore((s) => s.pages);
+  const pagesByPageId = usePagesStore((s) => s.pagesByPageId);
+  const tierUsage = useMemo(() => {
+    const usagePages = pages.map((page) => ({
+      id: page.id,
+      name: page.name,
+      pageType: page.pageType,
+      layers: pagesByPageId[page.id]?.layers ?? EMPTY_LAYERS,
+    }));
+    const byTier = new Map<string, UsageSummary>();
+    for (const tier of savedTiers) {
+      const summary = summarizeResultPageUsage(
+        findResultPageUsage(usagePages, { kind: "tier", id: tier.id }),
+      );
+      if (summary.ruleSections > 0) byTier.set(tier.id, summary);
+    }
+    return byTier;
+  }, [pages, pagesByPageId, savedTiers]);
+  // Saved tiers this draft removes that result pages still use.
+  const removedInUse = savedTiers.filter(
+    (saved) => tierUsage.has(saved.id) && !tiers.some((t) => t.id === saved.id),
+  );
 
   const handleSave = async () => {
     if (!canSave) return;
@@ -331,6 +387,7 @@ export default function ScoreTiersSettings() {
                       issues={issueMap}
                       issueIdPrefix={idPrefix}
                       removable={canRemoveScoreTier(tiers, tier.id)}
+                      usage={tierUsage.get(tier.id)}
                       onEdit={editDraft}
                     />
                   ))}
@@ -385,6 +442,35 @@ export default function ScoreTiersSettings() {
       </section>
 
       <Separator className="my-6" />
+
+      {removedInUse.length > 0 && (
+        <Alert className="mb-4 border-amber-500/40 text-amber-900 dark:text-amber-200">
+          <TriangleAlert className="size-4" />
+          <AlertTitle>
+            {removedInUse.length === 1
+              ? "Result pages use the tier you're removing"
+              : "Result pages use the tiers you're removing"}
+          </AlertTitle>
+          <AlertDescription>
+            <ul className="mt-1 list-disc pl-4">
+              {removedInUse.map((tier) => (
+                <li key={tier.id}>
+                  {tier.label.trim() || "Untitled tier"}:{" "}
+                  {describeTierUsage(tierUsage.get(tier.id)!)}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1">
+              After you save, rules lose the removed tier: its score range
+              belongs to the tier above, so those respondents see a section
+              only if its rule includes that tier (a rule left with no tiers
+              shows the section to nobody). A removed tier&apos;s section
+              versions are kept but never shown. The Layers panel flags each
+              affected section.
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {saveError && (
         <Alert variant="destructive" className="mb-4">

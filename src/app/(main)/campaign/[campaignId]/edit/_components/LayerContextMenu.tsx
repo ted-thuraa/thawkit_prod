@@ -58,6 +58,11 @@ import {
   GLOBALS_IN_COMPONENT_DESCRIPTION,
   GLOBALS_IN_COMPONENT_TITLE,
 } from "@/lib/global-binding-utils";
+import {
+  containsResultBinding,
+  RESULT_DATA_IN_COMPONENT_DESCRIPTION,
+  RESULT_DATA_IN_COMPONENT_TITLE,
+} from "@/lib/merge-tags/binding";
 import { Icon } from "@/components/ui/icon";
 import {
   detachSpecificLayerFromComponent,
@@ -552,6 +557,14 @@ function LayerContextMenuInner({
     if (containsGlobalBinding(layer, globalIds)) {
       toast.error(GLOBALS_IN_COMPONENT_TITLE, {
         description: GLOBALS_IN_COMPONENT_DESCRIPTION,
+      });
+      return;
+    }
+    // Same for result-page merge tags and section personalization: they
+    // belong to this funnel's result page.
+    if (containsResultBinding(layer)) {
+      toast.error(RESULT_DATA_IN_COMPONENT_TITLE, {
+        description: RESULT_DATA_IN_COMPONENT_DESCRIPTION,
       });
       return;
     }

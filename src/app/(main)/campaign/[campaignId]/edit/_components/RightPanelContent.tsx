@@ -47,7 +47,12 @@ import {
   useEditorStore,
 } from "@/stores/editor/useEditorStore";
 import { useComponentsStore } from "@/stores/editor/useComponentsStore";
-import { usePagesStore, selectPageLayers } from "@/stores/editor/usePagesStore";
+import {
+  EMPTY_LAYERS,
+  usePagesStore,
+  selectPageLayers,
+} from "@/stores/editor/usePagesStore";
+import { useResultPersonalization } from "@/hooks/use-result-personalization";
 import { useCollectionsStore } from "@/stores/editor/useCollectionsStore";
 import { useGlobalsStore } from "@/stores/editor/useGlobalsStore";
 import { useLayerStylesStore } from "@/stores/editor/useLayerStylesStore";
@@ -399,9 +404,22 @@ const RightPanelContent = React.memo(function RightPanelContent({
   //const layerLocksRef = useRef(layerLocks);
   //layerLocksRef.current = layerLocks;
 
-  const currentPageLayers = usePagesStore(selectPageLayers(currentPageId));
+  const storedPageLayers = usePagesStore(selectPageLayers(currentPageId));
   const setPageLayers = usePagesStore((state) => state.setLayers);
   const pages = usePagesStore((state) => state.pages);
+
+  // Result pages: inspect what the canvas shows (each section in the version
+  // the preview picks, or the one being peeked at), so the panel never shows
+  // or overwrites the default content while a tier version is on screen.
+  // Edits are routed back by `applyEditorLayerUpdate`. Other pages: the
+  // stored tree, untouched.
+  const isResultPage =
+    !editingComponentId &&
+    pages.find((page) => page.id === currentPageId)?.pageType === "result_page";
+  const currentPageLayers = useResultPersonalization(
+    storedPageLayers ?? EMPTY_LAYERS,
+    isResultPage,
+  ).layers;
 
   const getComponentById = useComponentsStore(
     (state) => state.getComponentById,

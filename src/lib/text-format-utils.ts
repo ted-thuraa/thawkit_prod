@@ -24,6 +24,8 @@ import {
   getDefaultFormatId,
   isFormatValidForFieldType,
 } from "@/lib/variable-format-utils";
+import { isMergeTagVariable } from "@/lib/merge-tags/binding";
+import { describeMergeTagKey } from "@/lib/merge-tags/keys";
 // import { getLinkSettingsFromMark } from '@/lib/tiptap-extensions/rich-text-link';
 // import HtmlEmbedRenderer from '@/components/HtmlEmbedRenderer';
 
@@ -812,8 +814,16 @@ function renderInlineContent(
           }
         }
 
-        // For other field types, render as text with optional format
-        const value = formatFieldValue(rawValue, fieldType, timezone, format);
+        // For other field types, render as text with optional format.
+        // A result-page merge tag with nothing to show (its question or
+        // category was deleted, or it's outside a result page) keeps its
+        // label on the editor canvas so it doesn't silently vanish; published
+        // pages show nothing.
+        const variable = node.attrs?.variable;
+        const value =
+          isEditMode && rawValue === undefined && isMergeTagVariable(variable)
+            ? `{${node.attrs?.label || describeMergeTagKey(variable.data.field_id)}}`
+            : formatFieldValue(rawValue, fieldType, timezone, format);
         const textNode = {
           type: "text",
           text: value,

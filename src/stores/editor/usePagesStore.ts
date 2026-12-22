@@ -51,6 +51,7 @@ import {
 import { pagesReadApi } from "@/lib/editor/editor-read-api";
 import { pageFromRow, pageLayersFromRow } from "@/lib/editor/page-from-row";
 import { generateUniqueSlug } from "@/lib/page-utils";
+import { prunePersonalization } from "@/lib/personalization/integrity";
 
 import {
   detachComponentFromLayers,
@@ -476,9 +477,18 @@ export const usePagesStore = create<PagesStore>((set, get) => {
 
     setStatus(pageId, "saving");
 
+    // Only the PAYLOAD is pruned of personalization the page can't use:
+    // `savedLayers` itself must stay the store's tree, because the
+    // "unchanged" check below compares it by reference. An unknown page type
+    // sends the tree as-is; the server prunes with the stored type anyway.
+    const pageType = get().pages.find((page) => page.id === pageId)?.pageType;
+    const payload = pageType
+      ? prunePersonalization(savedLayers, pageType)
+      : savedLayers;
+
     let result: Awaited<ReturnType<typeof savePageLayersAction>>;
     try {
-      result = await savePageLayersAction(campaignId, pageId, savedLayers);
+      result = await savePageLayersAction(campaignId, pageId, payload);
     } catch (error) {
       result = {
         success: false,

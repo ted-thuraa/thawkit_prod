@@ -36,6 +36,8 @@
  *   same text <-> heading conversion as the layer context menu.
  * - Text alignment is a *block* property, so it is written to the layer itself
  *   via a second, layer-level `useDesignSync` (never as an inline style).
+ * - Result pages add `{ }` after Link: it opens the merge-tag picker, and the
+ *   picked tag replaces the highlighted text (`MergeTagPickerButton`).
  */
 
 import React, {
@@ -52,6 +54,7 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  Braces,
   ChevronDown,
   Italic,
   Link2,
@@ -73,10 +76,14 @@ import { useDesignSync } from "@/hooks/use-design-sync";
 import { useCanvasTextEditorStore } from "@/stores/editor/useCanvasTextEditorStore";
 import { useEditorStore } from "@/stores/editor/useEditorStore";
 import {
+  buildTextTypeUpdate,
   canLayerHaveLink,
+  canLayerHoldBlockContent,
   getLayerHtmlTag,
-  getTextHeadingConversion,
-  isHeadingLayer,
+  getLayerTextType,
+  TEXT_TYPE_LABELS,
+  TEXT_TYPE_TAGS,
+  type TextTypeTag,
 } from "@/lib/layer-utils";
 import { useFrameScheduler } from "@/hooks/use-frame-scheduler";
 import {
@@ -97,6 +104,7 @@ import type { Collection, CollectionField, Layer } from "@/types/funnel";
 import type { FieldGroup } from "./CollectionFieldSelector";
 import ColorPicker from "./ColorPicker";
 import RichTextLinkPopover from "./RichTextLinkPopover";
+import { MergeTagPickerButton } from "./result/MergeTagPicker";
 
 interface TextSelectionToolbarProps {
   /** The canvas iframe element */
@@ -127,31 +135,6 @@ const SETTLE_DELAY_MS = 80;
 /** How long an optimistic font size is shown before trusting the computed
  * value again (covers the gap until the new class has rendered). */
 const PENDING_SIZE_TTL_MS = 1500;
-
-/** Tags whose layers can't hold block content without losing their meaning
- * (headings) or validity (inline text). */
-const NO_BLOCK_CONTENT_TAGS = new Set([
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "span",
-  "a",
-  "button",
-  "label",
-]);
-
-const TEXT_TYPES = [
-  { tag: "p", label: "Paragraph" },
-  { tag: "h1", label: "Heading 1" },
-  { tag: "h2", label: "Heading 2" },
-  { tag: "h3", label: "Heading 3" },
-  { tag: "h4", label: "Heading 4" },
-  { tag: "h5", label: "Heading 5" },
-  { tag: "h6", label: "Heading 6" },
-] as const;
 
 type TextAlign = "left" | "center" | "right";
 
@@ -727,7 +710,9 @@ function TextSelectionToolbarImpl({
   // ── Block content (quote / lists) and text type ───────────────────────────
 
   const layerTag = editingLayer ? getLayerHtmlTag(editingLayer) : "div";
-  const blockContentAllowed = !NO_BLOCK_CONTENT_TAGS.has(layerTag);
+  const blockContentAllowed = editingLayer
+    ? canLayerHoldBlockContent(editingLayer)
+    : true;
   const blockDisabledReason = /^h[1-6]$/.test(layerTag)
     ? "Not available in headings: it would turn the heading into a plain block. Use a Text element."
     : "Not available in inline text";
@@ -740,37 +725,13 @@ function TextSelectionToolbarImpl({
 
   /** Current layer text type, or null when the layer isn't block-level text
    * (e.g. an inline caption), in which case "P" is disabled. */
-  const currentTextType = (() => {
-    if (!editingLayer) return null;
-    if (isHeadingLayer(editingLayer)) {
-      return /^h[1-6]$/.test(layerTag) ? layerTag : "h2";
-    }
-    return getTextHeadingConversion(editingLayer) ? "p" : null;
-  })();
+  const currentTextType = getLayerTextType(editingLayer);
 
   const handleTextType = useCallback(
-    (tag: (typeof TEXT_TYPES)[number]["tag"]) => {
+    (tag: TextTypeTag) => {
       if (!editingLayer) return;
-      const conversion = getTextHeadingConversion(editingLayer);
-      const isHeading = isHeadingLayer(editingLayer);
-
-      if (tag === "p") {
-        if (isHeading && conversion) onLayerUpdate(editingLayer.id, conversion);
-        return;
-      }
-      if (!isHeading) {
-        // text -> heading: take the converter's name/label handling, then
-        // apply the requested level instead of its default.
-        if (!conversion) return;
-        onLayerUpdate(editingLayer.id, {
-          ...conversion,
-          settings: { ...conversion.settings, tag },
-        });
-        return;
-      }
-      onLayerUpdate(editingLayer.id, {
-        settings: { ...editingLayer.settings, tag },
-      });
+      const update = buildTextTypeUpdate(editingLayer, tag);
+      if (update) onLayerUpdate(editingLayer.id, update);
     },
     [editingLayer, onLayerUpdate],
   );
@@ -849,6 +810,18 @@ function TextSelectionToolbarImpl({
           </ToolbarButton>
         )}
 
+        {/* Result pages: insert a merge tag in place of the highlighted text.
+            Renders nothing elsewhere. */}
+        <MergeTagPickerButton
+          iframeElement={iframeElement}
+          zoom={zoom}
+          renderTrigger={(pressed) => (
+            <ToolbarButton label="Insert merge tag" pressed={pressed}>
+              <Braces className="size-4" />
+            </ToolbarButton>
+          )}
+        />
+
         <Divider />
 
         <FontSizeControl
@@ -899,7 +872,7 @@ function TextSelectionToolbarImpl({
               focusEditor();
             }}
           >
-            {TEXT_TYPES.map(({ tag, label }) => (
+            {TEXT_TYPE_TAGS.map((tag) => (
               <button
                 key={tag}
                 type="button"
@@ -912,7 +885,7 @@ function TextSelectionToolbarImpl({
                   setTextTypeOpen(false);
                 }}
               >
-                {label}
+                {TEXT_TYPE_LABELS[tag]}
               </button>
             ))}
           </PopoverContent>

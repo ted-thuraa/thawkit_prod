@@ -105,6 +105,8 @@ import {
   RichTextTableHeader,
 } from "@/lib/tiptap-extensions/rich-text-table";
 import { RichTextHtmlEmbed } from "@/lib/tiptap-extensions/rich-text-html-embed";
+import { SlashCommand } from "@/lib/tiptap-extensions/slash-command";
+import RichTextSlashMenu from "./RichTextSlashMenu";
 import RichTextLinkPopover from "./RichTextLinkPopover";
 import RichTextImagePopover from "./RichTextImagePopover";
 import RichTextComponentPicker from "./RichTextComponentPicker";
@@ -598,11 +600,15 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(
           );
         }
 
-        return formattingExtensions;
+        // "/" menu (rendered by RichTextSlashMenu) in the full editor: the
+        // sheet, CMS rich-text fields and globals.
+        return isFullVariant
+          ? [...formattingExtensions, SlashCommand]
+          : formattingExtensions;
       }
 
       return baseExtensions;
-    }, [placeholder, withFormatting, disableLinks]);
+    }, [placeholder, withFormatting, disableLinks, isFullVariant]);
 
     const editor = useEditor(
       {
@@ -847,7 +853,12 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(
         const walked = content.map((node: any) => {
           if (node.type === "dynamicVariable" && node.attrs?.variable) {
             const variable = node.attrs.variable;
-            if (variable.type === "field" && variable.data?.field_id) {
+            // Result-page merge tags keep the label they were inserted with.
+            if (
+              variable.type === "field" &&
+              variable.data?.field_id &&
+              variable.data.source !== "result"
+            ) {
               const newLabel = getVariableLabel(variable, fields, allFields);
               if (newLabel && node.attrs.label !== newLabel) {
                 updated = true;
@@ -944,6 +955,34 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(
         editor.off("selectionUpdate", handleSelectionUpdate);
       };
     }, [editor, withFormatting, imagePopoverOpen]);
+
+    // Slash menu "Image": open the image library; the chosen image goes in
+    // at the cursor (same as the toolbar's image button).
+    const insertImageFromLibrary = useCallback(() => {
+      if (!editor || editor.isDestroyed) return;
+      openFileManager(
+        (asset: Asset) => {
+          if (editor.isDestroyed || !asset.public_url) return;
+          editor
+            .chain()
+            .focus()
+            .setRichTextImage({
+              src: asset.public_url,
+              alt: asset.filename,
+              assetId: asset.id,
+            })
+            .run();
+        },
+        undefined,
+        "images",
+      );
+    }, [editor, openFileManager]);
+
+    // Slash menu "Component": the picker inserts at the cursor.
+    const openComponentPicker = useCallback(
+      () => setComponentPickerOpen(true),
+      [],
+    );
 
     // Internal function to add a field variable
     const addFieldVariableInternal = useCallback(
@@ -2009,6 +2048,14 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(
           }}
           disabled={disabled}
         />
+
+        {withFormatting && isFullVariant && !disabled && (
+          <RichTextSlashMenu
+            editor={editor}
+            onPickImage={insertImageFromLibrary}
+            onPickComponent={openComponentPicker}
+          />
+        )}
 
         {/* <RichTextHtmlEmbedDialog
           open={htmlEmbedDialogOpen}
